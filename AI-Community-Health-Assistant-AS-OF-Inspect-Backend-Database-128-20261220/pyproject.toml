@@ -1,0 +1,18 @@
+[project]
+name = "repl-nix-workspace"
+version = "0.1.0"
+description = "Add your description here"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.143.3",
+    "httpx>=0.28.1",
+    "joblib>=1.6.0",
+    "psycopg[binary]>=3.3.6",
+    "pwdlib[argon2]>=0.3.1",
+    "pytest>=9.1.1",
+    "python-jose[cryptography]>=3.5.0",
+    "rapidfuzz>=3.14.6",
+    "scikit-learn>=1.9.1",
+    "sqlalchemy>=2.1.5",
+    "uvicorn>=0.54.0",
+]

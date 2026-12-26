@@ -1,0 +1,12 @@
+.git
+.cache
+.local
+.pythonlibs
+node_modules
+**/node_modules
+**/__pycache__
+**/*.pyc
+artifacts/api-server/health_assistant.db
+artifacts/api-server/backend/model_store
+artifacts/community-health-assistant/dist
+.env

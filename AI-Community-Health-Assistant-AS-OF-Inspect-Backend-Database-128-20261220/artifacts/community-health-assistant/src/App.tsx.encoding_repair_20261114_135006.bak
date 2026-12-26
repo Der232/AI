@@ -1,0 +1,931 @@
+import AdminClinicalManager from '@/components/admin-clinical-manager';
+import { useEffect, useState } from 'react';
+import type { FormEvent, ReactNode } from 'react';
+import { QueryClient, QueryClientProvider, useMutation, useQueryClient } from '@tanstack/react-query';
+import { Link, Route, Switch, useLocation, useParams, Router as WouterRouter } from 'wouter';
+import {
+  Activity, ArrowDownRight, ArrowLeft, ArrowRight, BadgeCheck, BookOpen, Check, ChevronDown, ChevronRight,
+  CircleAlert, ClipboardCheck, Clock3, HeartHandshake, History, Info, Leaf, LockKeyhole, LogIn, MapPin,
+  Menu, Pill, Plus, Shield, ShieldCheck, Stethoscope, UserRound, Users, X,
+} from 'lucide-react';
+import {
+  getGetAdminAnalyticsQueryKey, getGetAdminMedicinesQueryKey, getGetPharmacyMedicinesQueryKey, getGetConsultationQueryKey, getGetConsultationsQueryKey,
+  getGetCurrentUserQueryKey, getGetEmergencyAlertsQueryKey, getGetInventoryQueryKey,
+  getGetKnowledgeBaseQueryKey, getGetModelMetricsQueryKey, getGetPharmacistsQueryKey,
+  getGetPharmacyProfileQueryKey, getGetPrescriptionChecksQueryKey, getGetStockMovementsQueryKey,
+  getGetSymptomsQueryKey, getHealthCheckQueryKey, useCheckInteractions, useDiagnoseSymptoms,
+  useGetAdminAnalytics, useGetAdminMedicines, useGetConsultation, useGetConsultations, useGetCurrentUser,
+  useGetEmergencyAlerts, useGetInventory, useGetKnowledgeBase, useGetModelMetrics,
+  useGetPharmacists, useGetPharmacyMedicines, useGetPharmacyProfile, useGetPrescriptionChecks, useGetStockMovements,
+  useGetSymptoms, useHealthCheck, useLoginUser, useParseSymptoms, useRegisterUser,
+  useSubmitFeedback, setAuthTokenGetter,
+  getAcknowledgeAlertMutationOptions, getAddAdminMedicineMutationOptions, getAddInventoryItemMutationOptions, getAddKnowledgeMutationOptions,
+  getApprovePharmacistMutationOptions, getRejectPharmacistMutationOptions, getRetrainModelMutationOptions,
+  getUpdatePharmacyProfileMutationOptions, getUpdateStockMutationOptions, getVerifyPrescriptionMutationOptions,
+} from '@workspace/api-client-react';
+import type { AdminMedicineInput, DiagnoseInput, FeedbackInputValue, InventoryInput, KnowledgeInput, PharmacyProfileInput, PrescriptionInput, RegisterInput, StockMovementInput } from '@workspace/api-client-react';
+import NotFound from '@/pages/not-found';
+
+const queryClient = new QueryClient();
+if (typeof window !== 'undefined') {
+  setAuthTokenGetter(() => window.localStorage.getItem('carepath_access_token'));
+}
+
+function IconMark({ compact = false }: { compact?: boolean }) {
+  return <div className={`brand-mark ${compact ? 'brand-mark-small' : ''}`} aria-hidden="true"><HeartHandshake size={compact ? 18 : 21} strokeWidth={1.8} /></div>;
+}
+
+function Button({ children, onClick, type = 'button', variant = 'primary', disabled = false, className = '', testId }: {
+  children: ReactNode; onClick?: () => void; type?: 'button' | 'submit'; variant?: 'primary' | 'quiet' | 'outline' | 'danger';
+  disabled?: boolean; className?: string; testId: string;
+}) {
+  return <button type={type} onClick={onClick} disabled={disabled} data-testid={testId} className={`button button-${variant} ${className}`}>
+    {children}
+  </button>;
+}
+
+function LoadingBlock({ label = 'Loading information' }: { label?: string }) {
+  return <div className="loading-panel" role="status" aria-label={label} data-testid="status-loading">
+    <span className="skeleton skeleton-line" /><span className="skeleton skeleton-line short" /><span className="skeleton skeleton-card" />
+  </div>;
+}
+
+function ErrorPanel({ retry, message = 'We could not load this information right now.' }: { retry?: () => void; message?: string }) {
+  return <div className="notice notice-warm" role="alert" data-testid="status-error"><CircleAlert size={19} />
+    <div><strong>LetÃ¢â‚¬â„¢s try that again</strong><p>{message}</p>{retry && <button className="text-action" onClick={retry} data-testid="button-retry">Try again</button>}</div>
+  </div>;
+}
+
+function PageHeading({ eyebrow, title, description, action }: { eyebrow?: string; title: string; description?: string; action?: ReactNode }) {
+  return <div className="page-heading fade-up">
+    <div>{eyebrow && <div className="eyebrow">{eyebrow}</div>}<h1 className="brand-serif">{title}</h1>{description && <p>{description}</p>}</div>{action}
+  </div>;
+}
+
+
+function AppShell({ children, user }: { children: ReactNode; user?: { full_name?: string | null; username: string; role: string } }) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [location] = useLocation();
+
+  // Carepath theme preference: light, dark, or system
+  const [theme, setTheme] = useState<'light' | 'dark' | 'system'>(() => {
+    if (typeof window === 'undefined') return 'system';
+
+    const savedTheme = window.localStorage.getItem('carepath_theme');
+
+    return savedTheme === 'light' ||
+      savedTheme === 'dark' ||
+      savedTheme === 'system'
+      ? savedTheme
+      : 'system';
+  });
+
+  // Apply the selected theme to the entire website
+  useEffect(() => {
+    const root = document.documentElement;
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+
+    const applyTheme = () => {
+      const isDark =
+        theme === 'dark' ||
+        (theme === 'system' && media.matches);
+
+      root.classList.toggle('dark', isDark);
+      root.style.colorScheme = isDark ? 'dark' : 'light';
+    };
+
+    applyTheme();
+
+    if (theme === 'system') {
+      media.addEventListener('change', applyTheme);
+    }
+
+    window.localStorage.setItem('carepath_theme', theme);
+
+    return () => {
+      media.removeEventListener('change', applyTheme);
+    };
+  }, [theme]);
+
+  const primaryLinks = [
+    { href: '/', label: 'Check symptoms', icon: Stethoscope },
+    { href: '/history', label: 'My visits', icon: History },
+    { href: '/about', label: 'How it works', icon: BookOpen },
+  ];
+
+  const workspaceLink =
+    user?.role === 'pharmacist'
+      ? { href: '/pharmacy', label: 'Pharmacy workspace', icon: Pill }
+      : user?.role === 'admin'
+        ? { href: '/admin', label: 'Administration', icon: ShieldCheck }
+        : null;
+
+  return (
+    <div className="app-shell">
+      <header className="topbar">
+        <div className="topbar-inner">
+          <Link href="/" className="brand" data-testid="link-home">
+            <IconMark />
+            <span className="brand-name">
+              Care<span>path</span>
+            </span>
+          </Link>
+
+          <nav
+            className={`main-nav ${menuOpen ? 'nav-open' : ''}`}
+            aria-label="Main navigation"
+          >
+            {primaryLinks.map(item => (
+              <Link
+                key={item.href}
+                href={item.href}
+                className={`nav-link ${location === item.href ? 'nav-active' : ''}`}
+                data-testid={`link-nav-${item.href.slice(1) || 'check'}`}
+                onClick={() => setMenuOpen(false)}
+              >
+                <item.icon size={17} />
+                {item.label}
+              </Link>
+            ))}
+
+            {workspaceLink && (
+              <Link
+                href={workspaceLink.href}
+                className={`nav-link ${location === workspaceLink.href ? 'nav-active' : ''}`}
+                data-testid="link-workspace"
+              >
+                <workspaceLink.icon size={17} />
+                {workspaceLink.label}
+              </Link>
+            )}
+          </nav>
+
+          <div className="topbar-actions">
+            <label className="theme-control">
+              <span className="sr-only">Choose color theme</span>
+              <select
+                value={theme}
+                onChange={event =>
+                  setTheme(event.target.value as 'light' | 'dark' | 'system')
+                }
+                aria-label="Choose color theme"
+                data-testid="select-theme"
+              >
+                <option value="system">System theme</option>
+                <option value="light">Light mode</option>
+                <option value="dark">Dark mode</option>
+              </select>
+            </label>
+
+            {user ? (
+              <Link
+                href="/profile"
+                className="user-chip"
+                data-testid="link-profile"
+              >
+                <span className="user-initial">
+                  {(user.full_name ?? user.username ?? '?')
+                    .slice(0, 1)
+                    .toUpperCase()}
+                </span>
+                <span className="user-chip-name">
+                  {user.full_name || user.username}
+                </span>
+                <ChevronDown size={14} />
+              </Link>
+            ) : (
+              <Link
+                href="/login"
+                className="login-link"
+                data-testid="link-login"
+              >
+                <LogIn size={16} />
+                Sign in
+              </Link>
+            )}
+
+            <button
+              className="menu-toggle"
+              aria-label={menuOpen ? 'Close navigation' : 'Open navigation'}
+              onClick={() => setMenuOpen(!menuOpen)}
+              data-testid="button-menu"
+            >
+              {menuOpen ? <X size={21} /> : <Menu size={21} />}
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="main-content">{children}</main>
+
+      <footer className="app-footer">
+        <Link href="/" className="footer-brand">
+          <IconMark compact />
+          <span>Carepath</span>
+        </Link>
+        <p>Information to help you decide what to do next.</p>
+        <Link href="/about" data-testid="link-footer-about">
+          About this assistant <ArrowRight size={14} />
+        </Link>
+      </footer>
+
+      <div className="mobile-safe-note">
+        <Shield size={14} />
+        For information only, not a diagnosis.
+      </div>
+    </div>
+  );
+}
+
+
+function RootRouter() {
+  const currentUser = useGetCurrentUser({ query: { queryKey: getGetCurrentUserQueryKey(), retry: false } });
+  const user = currentUser.data;
+  return <AppShell user={user}>
+    <Switch>
+      <Route path="/" component={SymptomChecker} />
+      <Route path="/login" component={LoginPage} />
+      <Route path="/register" component={RegisterPage} />
+      <Route path="/results/:id" component={ResultsPage} />
+      <Route path="/history" component={HistoryPage} />
+      <Route path="/profile" component={ProfilePage} />
+      <Route path="/pharmacy" component={PharmacyPage} />
+      <Route path="/admin" component={AdminPage} />
+      <Route path="/about" component={AboutPage} />
+      <Route component={NotFound} />
+    </Switch>
+  </AppShell>;
+}
+
+function SymptomChecker() {
+  const [, setLocation] = useLocation();
+  const symptomsQuery = useGetSymptoms(undefined, { query: { queryKey: getGetSymptomsQueryKey(), staleTime: 60_000 } });
+  const health = useHealthCheck({ query: { queryKey: getHealthCheckQueryKey(), staleTime: 60_000, retry: false } });
+  const queryClient = useQueryClient();
+  const parse = useParseSymptoms();
+  const diagnose = useDiagnoseSymptoms();
+  const [text, setText] = useState('');
+  const [ageYears, setAgeYears] = useState('');
+  const [ageGateMessage, setAgeGateMessage] = useState('');
+  const [area, setArea] = useState('');
+  const [allergies, setAllergies] = useState('');
+  const [medications, setMedications] = useState('');
+  const [parsed, setParsed] = useState<{ symptoms: { id: string; name: string; category: string; emergency_level: number }[]; unrecognized: string[]; emergency: boolean } | null>(null);
+  const [parseError, setParseError] = useState('');
+  const [showDetails, setShowDetails] = useState(false);
+  const onParse = () => {
+    if (!text.trim()) return;
+    setParseError('');
+    parse.mutate({ data: { text: text.trim() } }, {
+      onSuccess: result => setParsed(result),
+      onError: () => setParseError('We could not prepare your symptom list. You can still continue with your own words.'),
+    });
+  };
+  const onDiagnose = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!text.trim()) return;
+    const years = Number(ageYears);
+    if (!Number.isFinite(years) || years < 18 || years > 120) {
+      setAgeGateMessage('This symptom check is designed for adults aged 18 and over. If you are under 18, please ask a trusted adult or health professional for help.');
+      return;
+    }
+    setAgeGateMessage('');
+    const payload: DiagnoseInput = {
+      text: text.trim(),
+      age_years: years,
+      age_group: years >= 65 ? 'elderly' : 'adult',
+      area: area.trim() || undefined,
+      allergies: allergies.split(',').map(value => value.trim()).filter(Boolean),
+      current_medications: medications.split(',').map(value => value.trim()).filter(Boolean),
+    };
+    diagnose.mutate({ data: payload }, { onSuccess: result => {
+      queryClient.invalidateQueries({ queryKey: getGetConsultationsQueryKey() });
+      setLocation(`/results/${result.id}`);
+    } });
+  };
+  return <div className="home-grid">
+    <section className="checker-column">
+      <div className="welcome-copy fade-up">
+        <div className="eyebrow"><span className="eyebrow-dot" /> A calm place to start</div>
+        <h1 className="brand-serif">Not feeling like<br className="desktop-break" /> yourself?</h1>
+        <p className="welcome-subtitle">Tell us what’s going on. We’ll help you think through a sensible next step.</p>
+      </div>
+      <div className="trust-strip fade-up-delay">
+        <span className="trust-icon"><ShieldCheck size={19} /></span>
+        <div><strong>Your health details stay yours</strong><span>You can use this without creating an account.</span></div>
+        <span className="privacy-pill"><LockKeyhole size={12} /> Private</span>
+      </div>
+      <form className="checker-card surface fade-up-delay" onSubmit={onDiagnose} data-testid="form-symptom-checker">
+        <div className="form-step"><span>01</span><div><h2>What are you experiencing?</h2><p>Use your own words. Include when it started and anything that makes it better or worse.</p></div></div>
+        <label className="field-label" htmlFor="symptom-text">Your symptoms</label>
+        <textarea id="symptom-text" value={text} onChange={event => setText(event.target.value.slice(0, 500))} rows={5} maxLength={500} placeholder="For example: I have had a headache since yesterday, and feel a little feverishÃ¢â‚¬Â¦" data-testid="input-symptoms" required />
+        <div className="textarea-meta"><span>Be as specific as feels comfortable.</span><span>{text.length}/500</span></div>
+        <div className="quick-fields">
+          <div><label className="field-label" htmlFor="age-years">Age <span className="optional-label">adults 18 and over</span></label><input id="age-years" type="number" min={18} max={120} inputMode="numeric" value={ageYears} onChange={event => { const value = event.target.value; setAgeYears(value); setAgeGateMessage(value && (Number(value) < 18 || Number(value) > 120) ? 'This check is available to adults aged 18 and over.' : ''); }} placeholder="Your age in years" data-testid="input-age-years" required /></div>
+          <div><label className="field-label" htmlFor="area">Your area <span className="optional-label">optional</span></label><input id="area" value={area} onChange={event => setArea(event.target.value)} placeholder="Town or village" data-testid="input-area" /></div>
+        </div>
+        <button type="button" className="detail-toggle" onClick={() => setShowDetails(!showDetails)} aria-expanded={showDetails} data-testid="button-health-details">
+          <span><Plus size={16} /> Add health details <small>Allergies and medicines can matter</small></span><ChevronDown className={showDetails ? 'rotate-icon' : ''} size={17} />
+        </button>
+        {showDetails && <div className="details-fields fade-up">
+          <div><label className="field-label" htmlFor="allergies">Known allergies <span className="optional-label">comma separated</span></label><input id="allergies" value={allergies} onChange={event => setAllergies(event.target.value)} placeholder="List any known allergies" data-testid="input-allergies" /></div>
+          <div><label className="field-label" htmlFor="medications">Medicines you currently take <span className="optional-label">comma separated</span></label><input id="medications" value={medications} onChange={event => setMedications(event.target.value)} placeholder="Include regular medicines" data-testid="input-medications" /></div>
+        </div>}
+        <div className="form-actions">
+          <Button type="submit" disabled={!text.trim() || Number(ageYears) < 18 || diagnose.isPending} testId="button-get-guidance" className="submit-guidance">
+            {diagnose.isPending ? 'Putting your information togetherÃ¢â‚¬Â¦' : 'Help me think it through'} <ArrowRight size={18} />
+          </Button>
+          <button type="button" className="text-action parse-action" onClick={onParse} disabled={!text.trim() || parse.isPending} data-testid="button-review-symptoms">
+            {parse.isPending ? 'ReviewingÃ¢â‚¬Â¦' : 'Review symptoms first'} <ChevronRight size={15} />
+          </button>
+        </div>
+        {ageGateMessage && <div className="inline-error" role="alert" data-testid="status-adult-age-gate">{ageGateMessage}</div>}
+        {diagnose.isError && <div className="inline-error" role="alert" data-testid="status-diagnose-error">We couldnÃ¢â‚¬â„¢t complete the check. Please try once more, or seek help directly if you are worried.</div>}
+        {parseError && <div className="inline-error" role="alert" data-testid="status-parse-error">{parseError}</div>}
+        {parsed && <div className={`parsed-panel ${parsed.emergency ? 'parsed-alert' : ''}`} data-testid="content-parsed-symptoms">
+          <div className="parsed-title">{parsed.emergency ? <CircleAlert size={17} /> : <Check size={17} />}{parsed.emergency ? 'Some details may need urgent attention' : 'HereÃ¢â‚¬â„¢s what we understood'}</div>
+          {parsed.symptoms.length ? <div className="symptom-pills">{parsed.symptoms.map(symptom => <span className="symptom-pill" key={symptom.id}>{symptom.name}</span>)}</div> : <p>No matching terms were identified yet. Your own description will still be included.</p>}
+          {parsed.unrecognized.length > 0 && <p className="unrecognized-copy">Not matched: {parsed.unrecognized.join(', ')}</p>}
+          {parsed.emergency && <p>If symptoms feel severe or life-threatening, seek local emergency help now. Do not wait for this tool.</p>}
+        </div>}
+        {symptomsQuery.isError && <div className="small-muted" data-testid="status-symptoms-unavailable">The symptom reference list is unavailable; you can still describe symptoms in your own words.</div>}
+      </form>
+      <div className="disclaimer-inline"><Info size={15} /> Carepath shares general health information, not a diagnosis or substitute for a health professional.</div>
+    </section>
+    <aside className="home-aside">
+      <div className="aside-art" aria-hidden="true">
+        <div className="sun-disc" /><div className="art-line art-line-one" /><div className="art-line art-line-two" />
+        <div className="leaf-orbit"><Leaf size={42} strokeWidth={1.2} /></div>
+        <div className="art-caption">A little clarity<br />for the next step.</div>
+      </div>
+      <div className="aside-card surface">
+        <div className="aside-card-head"><span className="small-icon"><Activity size={17} /></span><div><strong>Here when you need a starting point</strong><p>A few thoughtful questions can make your next conversation easier.</p></div></div>
+        <div className="aside-divider" />
+        <div className="how-row"><span className="step-index">1</span><p>Describe what you notice</p></div>
+        <div className="how-row"><span className="step-index">2</span><p>Review possible explanations</p></div>
+        <div className="how-row"><span className="step-index">3</span><p>Choose a safe next step</p></div>
+        <Link href="/about" className="aside-link" data-testid="link-how-it-works">How this assistant works <ArrowRight size={15} /></Link>
+      </div>
+      <div className="service-status" data-testid="status-service">
+        <span className={`status-dot ${health.isError ? 'status-dot-muted' : ''}`} />
+        <span>{health.data?.status === 'ok' ? 'Information service ready' : health.isLoading ? 'Checking service' : health.isError ? 'Service status unavailable' : 'Information service'}</span>
+      </div>
+    </aside>
+  </div>;
+}
+
+function LoginPage() {
+  const [, setLocation] = useLocation();
+  const queryClient = useQueryClient();
+  const login = useLoginUser();
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault(); setError('');
+    login.mutate({ data: { username: username.trim(), password } }, {
+      onSuccess: auth => {
+        window.localStorage.setItem('carepath_access_token', auth.access_token);
+        queryClient.setQueryData(getGetCurrentUserQueryKey(), auth.user);
+        setLocation(auth.user.role === 'pharmacist' ? '/pharmacy' : auth.user.role === 'admin' ? '/admin' : '/');
+      },
+      onError: () => setError('Those details could not be confirmed. Check them and try again.'),
+    });
+  };
+  return <div className="auth-layout">
+    <section className="auth-story"><div className="auth-story-inner"><div className="auth-kicker"><IconMark /> A steadier next step</div><h1 className="brand-serif">Health questions<br />can feel heavy.<br /><em>You donÃ¢â‚¬â„¢t have<br />to start alone.</em></h1><p>Carepath helps you organize what youÃ¢â‚¬â„¢re noticing and understand where to turn next.</p><div className="auth-story-note"><ShieldCheck size={18} /><span>Designed to inform, never to replace a health professional.</span></div></div></section>
+    <section className="auth-form-wrap"><div className="auth-form-card surface">
+      <Link href="/" className="back-link" data-testid="link-back-home"><ArrowLeft size={15} /> Back to symptom check</Link>
+      <div className="eyebrow">Welcome back</div><h2 className="brand-serif">Sign in to Carepath</h2><p className="auth-intro">Your past visits and saved details will be here.</p>
+      <form onSubmit={submit} className="stack-form" data-testid="form-login">
+        <div><label className="field-label" htmlFor="username">Username</label><input id="username" autoComplete="username" value={username} onChange={event => setUsername(event.target.value)} required data-testid="input-username" /></div>
+        <div><label className="field-label" htmlFor="password">Password</label><input id="password" type="password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} required data-testid="input-password" /></div>
+        {error && <div className="inline-error" role="alert" data-testid="status-login-error">{error}</div>}
+        <Button type="submit" disabled={login.isPending} testId="button-sign-in" className="full-width">{login.isPending ? 'Signing you inÃ¢â‚¬Â¦' : 'Sign in'} <ArrowRight size={17} /></Button>
+      </form>
+      <div className="auth-switch">New to Carepath? <Link href="/register" data-testid="link-register">Create an account</Link></div>
+      <p className="auth-footnote"><LockKeyhole size={13} /> Your sign-in is handled securely.</p>
+    </div></section>
+  </div>;
+}
+
+function RegisterPage() {
+  const [, setLocation] = useLocation();
+  const queryClient = useQueryClient();
+  const register = useRegisterUser();
+  const [role, setRole] = useState<'patient' | 'pharmacist'>('patient');
+  const [fields, setFields] = useState({ username: '', password: '', full_name: '', area: '', phone: '', pharmacy_name: '', license_number: '' });
+  const [error, setError] = useState('');
+  const update = (key: keyof typeof fields, value: string) => setFields(current => ({ ...current, [key]: value }));
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault(); setError('');
+    const payload: RegisterInput = { username: fields.username.trim(), password: fields.password, full_name: fields.full_name.trim() || undefined, role, area: fields.area.trim() || undefined, phone: fields.phone.trim() || undefined,
+      ...(role === 'pharmacist' ? { pharmacy_name: fields.pharmacy_name.trim(), license_number: fields.license_number.trim() } : {}) };
+    register.mutate({ data: payload }, { onSuccess: auth => {
+      window.localStorage.setItem('carepath_access_token', auth.access_token);
+      queryClient.setQueryData(getGetCurrentUserQueryKey(), auth.user);
+      setLocation(auth.user.role === 'pharmacist' ? '/pharmacy' : '/');
+    }, onError: () => setError('We could not create your account. Check each field and try again.') });
+  };
+  return <div className="auth-layout">
+    <section className="auth-story"><div className="auth-story-inner"><div className="auth-kicker"><IconMark /> Carepath community</div><h1 className="brand-serif">A more useful<br />health conversation<br /><em>starts here.</em></h1><p>Create a patient account or apply to support your community as a pharmacist.</p><div className="auth-story-note"><HeartHandshake size={18} /><span>Built for real-life questions, with local care in mind.</span></div></div></section>
+    <section className="auth-form-wrap"><div className="auth-form-card surface register-card">
+      <Link href="/" className="back-link" data-testid="link-back-home"><ArrowLeft size={15} /> Back to symptom check</Link>
+      <div className="eyebrow">Join the community</div><h2 className="brand-serif">Create an account</h2><p className="auth-intro">A patient account lets you revisit your consultation history.</p>
+      <div className="role-switch" role="group" aria-label="Account type" data-testid="control-account-role">
+        <button type="button" className={role === 'patient' ? 'role-selected' : ''} onClick={() => setRole('patient')} data-testid="button-role-patient"><UserRound size={16} /> Patient</button>
+        <button type="button" className={role === 'pharmacist' ? 'role-selected' : ''} onClick={() => setRole('pharmacist')} data-testid="button-role-pharmacist"><Pill size={16} /> Pharmacist</button>
+      </div>
+      <form onSubmit={submit} className="stack-form" data-testid="form-register">
+        <div><label className="field-label" htmlFor="full-name">Full name <span className="optional-label">optional</span></label><input id="full-name" value={fields.full_name} onChange={event => update('full_name', event.target.value)} data-testid="input-full-name" /></div>
+        <div><label className="field-label" htmlFor="reg-username">Username</label><input id="reg-username" value={fields.username} onChange={event => update('username', event.target.value)} minLength={3} maxLength={40} autoComplete="username" required data-testid="input-register-username" /></div>
+        <div><label className="field-label" htmlFor="reg-password">Password</label><input id="reg-password" type="password" value={fields.password} onChange={event => update('password', event.target.value)} minLength={8} autoComplete="new-password" required data-testid="input-register-password" /><span className="field-hint">At least 8 characters.</span></div>
+        <div><label className="field-label" htmlFor="reg-area">Community or area</label><input id="reg-area" value={fields.area} onChange={event => update('area', event.target.value)} data-testid="input-register-area" /></div>
+        {role === 'pharmacist' && <div className="pharmacist-fields fade-up">
+          <div className="review-explainer"><Info size={16} /><p>Pharmacist access needs review before the workspace is available. Please enter your professional details.</p></div>
+          <div><label className="field-label" htmlFor="pharmacy-name">Pharmacy name</label><input id="pharmacy-name" value={fields.pharmacy_name} onChange={event => update('pharmacy_name', event.target.value)} required data-testid="input-pharmacy-name" /></div>
+          <div><label className="field-label" htmlFor="license-number">License number</label><input id="license-number" value={fields.license_number} onChange={event => update('license_number', event.target.value)} required data-testid="input-license-number" /></div>
+          <div><label className="field-label" htmlFor="phone">Contact phone</label><input id="phone" type="tel" value={fields.phone} onChange={event => update('phone', event.target.value)} data-testid="input-register-phone" /></div>
+        </div>}
+        {error && <div className="inline-error" role="alert" data-testid="status-register-error">{error}</div>}
+        <Button type="submit" disabled={register.isPending} testId="button-create-account" className="full-width">{register.isPending ? 'Creating your accountÃ¢â‚¬Â¦' : role === 'pharmacist' ? 'Submit application' : 'Create patient account'} <ArrowRight size={17} /></Button>
+      </form>
+      <div className="auth-switch">Already have an account? <Link href="/login" data-testid="link-login-from-register">Sign in</Link></div>
+    </div></section>
+  </div>;
+}
+
+function ResultsPage() {
+  const params = useParams<{ id: string }>();
+  const id = params.id || '';
+  const query = useGetConsultation(id, { query: { enabled: !!id, queryKey: getGetConsultationQueryKey(id), retry: false } });
+  const feedback = useSubmitFeedback();
+  const [feedbackValue, setFeedbackValue] = useState<FeedbackInputValue | null>(null);
+  const [feedbackSaved, setFeedbackSaved] = useState(false);
+  if (query.isLoading) return <div className="page-wrap narrow"><LoadingBlock label="Loading your guidance" /></div>;
+  if (query.isError || !query.data) return <div className="page-wrap narrow"><PageHeading eyebrow="Your visit" title="We canÃ¢â‚¬â„¢t find this result" description="It may have expired or the connection may have been interrupted." /><ErrorPanel retry={() => query.refetch()} message="Please try reloading this result, or start a new symptom check." /><Link className="button button-primary" href="/" data-testid="link-new-check">Start a new check <ArrowRight size={17} /></Link></div>;
+  const result = query.data;
+  const isUrgent = result.emergency.triggered;
+  const submitFeedback = (value: FeedbackInputValue) => {
+    setFeedbackValue(value);
+    feedback.mutate({ id: result.id, data: { value } }, { onSuccess: () => setFeedbackSaved(true) });
+  };
+  return <div className="page-wrap results-wrap">
+    <div className="results-top"><Link href="/" className="back-link" data-testid="link-new-consultation"><ArrowLeft size={15} /> New symptom check</Link><span className="result-time"><Clock3 size={14} /> Information prepared in {result.response_time_ms} ms</span></div>
+    {isUrgent && <div className="urgent-banner" role="alert" data-testid="status-emergency"><div className="urgent-icon"><CircleAlert size={24} /></div><div><strong>Please seek urgent help now</strong><p>This information suggests that prompt in-person help may be needed. Call your local emergency number or go to the nearest emergency service. Do not wait for an online result.</p>{result.emergency.number && <p className="emergency-number">Local emergency number: <strong>{result.emergency.number}</strong></p>}</div></div>}
+    <PageHeading eyebrow="Your information summary" title={isUrgent ? 'Your safety comes first' : 'A few possibilities to consider'} description="These are possible explanations, not a diagnosis. A health professional can assess what is happening." />
+    {result.low_confidence && <div className="notice notice-warm" data-testid="status-low-confidence"><Info size={19} /><div><strong>There isnÃ¢â‚¬â„¢t enough information to be confident</strong><p>These possibilities may not fit your situation. Consider speaking with a health professional, especially if symptoms persist or worsen.</p></div></div>}
+    {result.diagnoses.length > 0 && <section className="result-section">
+      <div className="section-title"><span className="section-symbol"><Activity size={18} /></span><div><h2>Possible explanations</h2><p>Shown as estimates, not certainty.</p></div></div>
+      <div className="diagnosis-list">{result.diagnoses.map((diagnosis, index) => <article className="diagnosis-card surface" key={`${diagnosis.disease}-${index}`} data-testid={`card-diagnosis-${index}`}>
+        <div className="diagnosis-heading"><div><span className="possibility-label">{index === 0 ? 'Most likely possibility' : `Possibility ${index + 1}`}</span><h3>{diagnosis.disease}</h3></div><div className="probability"><strong>{Math.round(diagnosis.probability * (diagnosis.probability <= 1 ? 100 : 1))}%</strong><span>estimate</span></div></div>
+        <p>{diagnosis.description}</p>
+        <div className="diagnosis-meta">{diagnosis.requires_doctor && <span className="meta-tag"><Stethoscope size={14} /> Consider a health professional</span>}{diagnosis.severity > 0 && <span className="meta-tag">Severity indicator: {diagnosis.severity}</span>}</div>
+        {diagnosis.home_care_advice && <div className="home-care"><span>At-home care information</span><p>{diagnosis.home_care_advice}</p></div>}
+      </article>)}</div>
+    </section>}
+    {result.advice && <div className="advice-card"><div className="advice-heading"><span><HeartHandshake size={18} /></span><div><h2>What you can do next</h2><p>Use your judgment and seek care if you are concerned.</p></div></div><p>{result.advice}</p></div>}
+    {result.safety_notes.length > 0 && <section className="result-section safety-section"><div className="section-title"><span className="section-symbol safety-symbol"><ShieldCheck size={18} /></span><div><h2>Keep an eye on your safety</h2><p>Seek urgent care if you feel seriously unwell.</p></div></div><ul className="safety-list">{result.safety_notes.map((note, index) => <li key={`${index}-${note}`} data-testid={`text-safety-note-${index}`}><Check size={16} />{note}</li>)}</ul></section>}
+    {result.medicines.length > 0 && <section className="result-section">
+      <div className="section-title"><span className="section-symbol"><Pill size={18} /></span><div><h2>Medicine information</h2><p>Discuss medicines with a pharmacist or clinician before use.</p></div></div>
+      <div className="medicine-list">{result.medicines.map((medicine, index) => <details className="medicine-card surface" key={`${medicine.name}-${index}`} data-testid={`card-medicine-${index}`}><summary><div><strong>{medicine.name}</strong><span>{medicine.form} Ã‚Â· Evidence: {medicine.evidence_level}</span></div><ChevronDown size={17} /></summary><div className="medicine-details"><p><strong>Dosage information</strong>{medicine.dosage}</p><p><strong>How it is used</strong>{medicine.usage}</p><p><strong>Precautions</strong>{medicine.precautions}</p>{medicine.side_effects.length > 0 && <p><strong>Possible side effects</strong>{medicine.side_effects.join(', ')}</p>}</div></details>)}</div>
+    </section>}
+    {result.interactions.length > 0 && <section className="result-section"><div className="section-title"><span className="section-symbol warning-symbol"><CircleAlert size={18} /></span><div><h2>Medicine interactions to note</h2><p>Confirm these with a pharmacist or clinician.</p></div></div><div className="interaction-list">{result.interactions.map((interaction, index) => <article className="interaction-card" key={`${interaction.a}-${interaction.b}-${index}`} data-testid={`card-interaction-${index}`}><strong>{interaction.a} + {interaction.b}</strong><span className="interaction-severity">{interaction.severity} interaction</span><p>{interaction.description}</p><p><strong>What to do:</strong> {interaction.management}</p></article>)}</div></section>}
+    {result.nearby_pharmacies.length > 0 && <section className="result-section"><div className="section-title"><span className="section-symbol"><MapPin size={18} /></span><div><h2>Nearby pharmacy information</h2><p>Contact directly to confirm opening hours and availability.</p></div></div><div className="pharmacy-list">{result.nearby_pharmacies.map((pharmacy, index) => <article className="pharmacy-card surface" key={`${pharmacy.name}-${index}`} data-testid={`card-nearby-pharmacy-${index}`}><strong>{pharmacy.name}</strong><span><MapPin size={14} />{pharmacy.area}</span><a href={`tel:${pharmacy.phone}`} data-testid={`link-pharmacy-phone-${index}`}>{pharmacy.phone}</a></article>)}</div></section>}
+    {result.explanation && <details className="explanation-details"><summary>How this information was prepared <ChevronDown size={16} /></summary><p>{result.explanation}</p><p className="small-muted">Automated language support used: {result.llm_used ? 'Yes' : 'No'}.</p></details>}
+    <div className="result-disclaimer"><ShieldCheck size={17} /><p>{result.disclaimer || 'This information is educational and does not replace professional medical advice.'}</p></div>
+    <section className="feedback-card surface" data-testid="content-feedback"><div><strong>Was this information useful?</strong><p>Your feedback helps us evaluate this prototype.</p></div><div className="feedback-actions">
+      {(['helpful', 'not_helpful', 'skip'] as FeedbackInputValue[]).map(value => <button key={value} onClick={() => submitFeedback(value)} disabled={feedback.isPending || feedbackSaved} className={feedbackValue === value ? 'feedback-selected' : ''} data-testid={`button-feedback-${value}`}>{value === 'helpful' ? 'Yes, helpful' : value === 'not_helpful' ? 'Not really' : 'Skip'}</button>)}
+    </div>{feedbackSaved && <span className="feedback-confirm" role="status" data-testid="status-feedback-saved"><Check size={14} /> Thank you. Your response was recorded.</span>}{feedback.isError && <span className="feedback-confirm error-copy" role="alert">We could not save your response.</span>}</section>
+  </div>;
+}
+
+function HistoryPage() {
+  const query = useGetConsultations({ query: { queryKey: getGetConsultationsQueryKey(), retry: false } });
+  return <div className="page-wrap">
+    <PageHeading eyebrow="Your carepath" title="Past consultations" description="Revisit the information from earlier symptom checks." action={<Link className="button button-primary" href="/" data-testid="link-start-check"><Plus size={16} /> New check</Link>} />
+    {query.isLoading ? <LoadingBlock label="Loading your consultations" /> : query.isError ? <ErrorPanel retry={() => query.refetch()} message="Your consultation history is not available at the moment." /> : query.data?.length ? <div className="history-list">{query.data.map(item => <Link href={`/results/${item.id}`} className="history-card surface" key={item.id} data-testid={`card-consultation-${item.id}`}>
+      <span className={`history-status ${item.emergency ? 'history-status-alert' : ''}`}>{item.emergency ? <CircleAlert size={16} /> : <ClipboardCheck size={16} />}</span>
+      <div className="history-main"><div className="history-date">{new Date(item.created_at).toLocaleDateString(undefined, { weekday: 'short', month: 'long', day: 'numeric', year: 'numeric' })}</div><strong>{item.top_diagnosis || 'Symptom consultation'}</strong><span>{item.symptoms.length ? item.symptoms.join(' Ã‚Â· ') : 'No symptoms listed'}</span></div>
+      <div className="history-confidence"><span>Estimate</span><strong>{Math.round(item.confidence * (item.confidence <= 1 ? 100 : 1))}%</strong></div><ChevronRight className="history-arrow" size={18} />
+    </Link>)}</div> : <div className="empty-state surface" data-testid="status-history-empty"><span className="empty-icon"><History size={22} /></span><h2>No consultations yet</h2><p>When you use the symptom checker while signed in, your past visits will appear here.</p><Link href="/" className="button button-primary" data-testid="link-empty-history-check">Start a symptom check <ArrowRight size={16} /></Link></div>}
+    <div className="notice notice-soft"><Info size={17} /><p>Consultation history is not a medical record. If you need ongoing care, speak with a health professional.</p></div>
+  </div>;
+}
+
+function ProfilePage() {
+  const current = useGetCurrentUser({ query: { queryKey: getGetCurrentUserQueryKey(), retry: false } });
+  if (current.isLoading) return <div className="page-wrap narrow"><LoadingBlock /></div>;
+  if (current.isError || !current.data) return <div className="page-wrap narrow"><PageHeading eyebrow="Your account" title="Your profile" description="Sign in to view your account details." /><div className="empty-state surface"><span className="empty-icon"><UserRound size={22} /></span><p>Your profile details are available after you sign in.</p><Link href="/login" className="button button-primary" data-testid="link-profile-sign-in">Sign in <ArrowRight size={16} /></Link></div></div>;
+  const user = current.data;
+  return <div className="page-wrap narrow">
+    <PageHeading eyebrow="Your account" title="Your profile" description="A quick look at the information connected to your account." />
+    <section className="profile-card surface" data-testid="content-profile">
+      <div className="profile-avatar">{(user.full_name || user.username).slice(0, 1).toUpperCase()}</div><div className="profile-name"><h2>{user.full_name || user.username}</h2><span className="status-badge"><span className="status-dot" /> {user.status}</span></div>
+      <div className="profile-details">
+        <div><span>Username</span><strong data-testid="text-profile-username">{user.username}</strong></div>
+        <div><span>Account type</span><strong>{user.role.charAt(0).toUpperCase() + user.role.slice(1)}</strong></div>
+        <div><span>Community or area</span><strong>{user.area || 'Not provided'}</strong></div>
+        <div><span>Account status</span><strong>{user.status}</strong></div>
+      </div>
+    </section>
+    <div className="profile-safety surface"><div className="safety-icon"><ShieldCheck size={20} /></div><div><strong>Your safety information</strong><p>Allergies and medicines are only included when you enter them for a symptom check. Keep your information up to date with your care team.</p></div></div>
+    <div className="notice notice-soft"><LockKeyhole size={17} /><p>Profile editing and account deletion are not available in this prototype. No information has been changed.</p></div>
+  </div>;
+}
+
+function PharmacyPage() {
+  const queryClient = useQueryClient();
+  const current = useGetCurrentUser({ query: { queryKey: getGetCurrentUserQueryKey(), retry: false } });
+  const profile = useGetPharmacyProfile({ query: { queryKey: getGetPharmacyProfileQueryKey(), enabled: current.data?.role === 'pharmacist', retry: false } });
+  const medicinesQuery = useGetPharmacyMedicines({ query: { queryKey: ['/api/pharmacy/medicines'], enabled: current.data?.role === 'pharmacist' && profile.data?.status === 'approved', retry: false } });
+  const inventory = useGetInventory(undefined, { query: { queryKey: getGetInventoryQueryKey(), enabled: current.data?.role === 'pharmacist' && profile.data?.status === 'approved', retry: false } });
+  const checks = useGetPrescriptionChecks({ query: { queryKey: getGetPrescriptionChecksQueryKey(), enabled: current.data?.role === 'pharmacist' && profile.data?.status === 'approved', retry: false } });
+  const firstInventoryId = inventory.data?.[0]?.id || '';
+  const movements = useGetStockMovements(firstInventoryId, { query: { queryKey: getGetStockMovementsQueryKey(firstInventoryId), enabled: !!firstInventoryId && profile.data?.status === 'approved', retry: false } });
+  const interactionCheck = useCheckInteractions();
+  const updateProfile = useMutation(getUpdatePharmacyProfileMutationOptions({ mutation: { onSuccess: () => queryClient.invalidateQueries({ queryKey: getGetPharmacyProfileQueryKey() }) } }));
+  const addInventory = useMutation(getAddInventoryItemMutationOptions({ mutation: { onSuccess: () => queryClient.invalidateQueries({ queryKey: getGetInventoryQueryKey() }) } }));
+  const updateStock = useMutation(getUpdateStockMutationOptions({ mutation: { onSuccess: (_result, variables) => {
+    queryClient.invalidateQueries({ queryKey: getGetInventoryQueryKey() });
+    queryClient.invalidateQueries({ queryKey: getGetStockMovementsQueryKey(variables.id) });
+  } } }));
+  const verifyPrescription = useMutation(getVerifyPrescriptionMutationOptions({ mutation: { onSuccess: () => queryClient.invalidateQueries({ queryKey: getGetPrescriptionChecksQueryKey() }) } }));
+  const [medicineIds, setMedicineIds] = useState('');
+  const [medicineSearch, setMedicineSearch] = useState('');
+  const medicineSearchTerm = medicineSearch.trim().toLowerCase();
+  const filteredMedicines = (medicinesQuery.data ?? []).filter(item =>
+    [item.generic_name, item.code, item.form, item.medicine_type, ...item.brand_names]
+      .some(value => value.toLowerCase().includes(medicineSearchTerm))
+  );
+  const [interactionResult, setInteractionResult] = useState<unknown>(null);
+  const submitInventory = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
+    const payload: InventoryInput = { medicine_id: String(form.get('medicine_id')).trim(), quantity: Number(form.get('quantity')), low_stock_threshold: Number(form.get('low_stock_threshold')), unit_price: form.get('unit_price') ? Number(form.get('unit_price')) : undefined };
+    addInventory.mutate({ data: payload }, { onSuccess: () => formElement.reset() });
+  };
+  const recordMovement = (id: string, change: number, reason: StockMovementInput['reason']) => updateStock.mutate({ id, data: { change, reason } });
+  const submitProfile = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const payload: PharmacyProfileInput = { pharmacy_name: String(form.get('pharmacy_name')).trim(), license_number: String(form.get('license_number')).trim(), area: String(form.get('area')).trim(), address: String(form.get('address')).trim(), phone: String(form.get('phone')).trim() };
+    updateProfile.mutate({ data: payload });
+  };
+  const submitPrescription = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
+    const payload: PrescriptionInput = { prescription_code: String(form.get('prescription_code')).trim(), prescriber_name: String(form.get('prescriber_name')).trim(), patient_name: String(form.get('patient_name')).trim(), medicines: String(form.get('medicines')).split(',').map(value => value.trim()).filter(Boolean), notes: String(form.get('notes') || '').trim() || undefined };
+    verifyPrescription.mutate({ data: payload }, { onSuccess: () => formElement.reset() });
+  };
+  if (current.isLoading) return <div className="page-wrap"><LoadingBlock /></div>;
+  if (current.isError || !current.data) return <WorkspaceSignIn kind="pharmacist" />;
+  if (current.data.role !== 'pharmacist') return <WorkspaceSignIn kind="pharmacist" message="This workspace is for approved pharmacy accounts." />;
+  return <div className="page-wrap">
+    <PageHeading eyebrow="Community pharmacy" title="Pharmacy workspace" description="A practical view of your approved pharmacy activity." />
+    {profile.isLoading ? <LoadingBlock /> : profile.isError ? <ErrorPanel retry={() => profile.refetch()} message="We could not retrieve your pharmacy approval status." /> : profile.data?.status !== 'approved' ? <div className="pending-card surface" data-testid="status-pharmacy-pending">
+      <span className="pending-icon"><Clock3 size={23} /></span><div><span className="eyebrow">Application status</span><h2 className="brand-serif">{profile.data?.status === 'rejected' ? 'Application needs attention' : 'Your application is under review'}</h2><p>{profile.data?.status === 'rejected' ? 'Please contact the programme administrator for information about your application.' : 'A programme administrator needs to review your pharmacy details before workspace access is available.'}</p>{profile.data && <div className="pending-meta"><span>{profile.data.pharmacy_name}</span><span>{profile.data.area}</span></div>}</div>
+    </div> : <>
+      {profile.data && <div className="workspace-banner surface"><span className="approved-mark"><BadgeCheck size={21} /></span><div><strong>{profile.data.pharmacy_name}</strong><span>{profile.data.address} Ã‚Â· {profile.data.area}</span></div><span className="status-badge"><span className="status-dot" /> Approved</span></div>}
+      {profile.data && <details className="workspace-edit surface"><summary><span><Plus size={16} /> Update pharmacy details</span><ChevronDown size={16} /></summary>
+        <form className="workspace-form" onSubmit={submitProfile} data-testid="form-update-pharmacy">
+          <div><label className="field-label" htmlFor="edit-pharmacy-name">Pharmacy name</label><input id="edit-pharmacy-name" name="pharmacy_name" defaultValue={profile.data.pharmacy_name} required data-testid="input-edit-pharmacy-name" /></div>
+          <div><label className="field-label" htmlFor="edit-license">License number</label><input id="edit-license" name="license_number" defaultValue={profile.data.license_number} required data-testid="input-edit-license" /></div>
+          <div><label className="field-label" htmlFor="edit-area">Area</label><input id="edit-area" name="area" defaultValue={profile.data.area} required data-testid="input-edit-area" /></div>
+          <div><label className="field-label" htmlFor="edit-address">Address</label><input id="edit-address" name="address" defaultValue={profile.data.address} required data-testid="input-edit-address" /></div>
+          <div><label className="field-label" htmlFor="edit-phone">Phone</label><input id="edit-phone" name="phone" type="tel" defaultValue={profile.data.phone} required data-testid="input-edit-phone" /></div>
+          <Button type="submit" disabled={updateProfile.isPending} testId="button-save-pharmacy">{updateProfile.isPending ? 'SavingÃ¢â‚¬Â¦' : 'Save pharmacy details'} <Check size={15} /></Button>
+        </form>
+        {updateProfile.isError && <p className="inline-error" role="alert" data-testid="status-pharmacy-update-error">Pharmacy details could not be saved.</p>}
+        {updateProfile.isSuccess && <p className="mutation-success" role="status" data-testid="status-pharmacy-update-success">Pharmacy details were saved.</p>}
+      </details>}
+      <section className="dashboard-section"><div className="dashboard-section-heading"><div><span className="eyebrow">Your shelves</span><h2>Inventory overview</h2></div><span className="data-label">Live account data</span></div>
+        {inventory.isLoading ? <LoadingBlock /> : inventory.isError ? <ErrorPanel retry={() => inventory.refetch()} message="Inventory information could not be loaded." /> : inventory.data?.length ? <div className="table-wrap surface"><table><thead><tr><th>Medicine</th><th>Form</th><th>Quantity</th><th>Threshold</th><th>Last updated</th><th>Status</th><th>Record movement</th></tr></thead><tbody>{inventory.data.map(item => <tr key={item.id} data-testid={`row-inventory-${item.id}`}><td><strong>{item.medicine_name}</strong><span className="table-sub">{item.medicine_id}</span></td><td>{item.form}</td><td>{item.quantity}</td><td>{item.low_stock_threshold}</td><td>{new Date(item.updated_at).toLocaleDateString()}</td><td><span className={`table-status ${item.low_stock ? 'table-status-low' : ''}`}>{item.low_stock ? 'Low stock' : 'In stock'}</span></td><td><div className="stock-actions"><button onClick={() => recordMovement(item.id, 1, 'restock')} disabled={updateStock.isPending} data-testid={`button-restock-${item.id}`}>+1</button><button onClick={() => recordMovement(item.id, -1, 'sale')} disabled={updateStock.isPending || item.quantity < 1} data-testid={`button-sale-${item.id}`}>Ã¢Ë†â€™1</button></div></td></tr>)}</tbody></table></div> : <div className="empty-compact surface" data-testid="status-inventory-empty"><Pill size={19} /><div><strong>No inventory records</strong><p>Add an item using an existing medicine identifier.</p></div></div>}
+        {updateStock.isError && <p className="inline-error" role="alert" data-testid="status-stock-error">Stock movement could not be recorded. Please review the current quantity.</p>}
+        <details className="workspace-edit surface"><summary><span><Plus size={16} /> Add inventory item</span><ChevronDown size={16} /></summary>
+          <form className="workspace-form" onSubmit={submitInventory} data-testid="form-add-inventory">
+                        <div className="workspace-form-wide">
+              <label className="field-label" htmlFor="new-medicine-search">Search medicines</label>
+              <input id="new-medicine-search" value={medicineSearch} onChange={event => setMedicineSearch(event.target.value)} placeholder="Search generic name, brand, form or code" data-testid="input-medicine-search" />
+              <label className="field-label" htmlFor="new-medicine-id">Select medicine</label>
+              <select id="new-medicine-id" name="medicine_id" required defaultValue="" disabled={medicinesQuery.isLoading || medicinesQuery.isError || filteredMedicines.length === 0} data-testid="select-new-medicine">
+                <option value="" disabled>Choose a medicine</option>
+                {filteredMedicines.map(item => <option key={item.id} value={item.id}>{item.generic_name}{item.brand_names.length ? ` — ${item.brand_names.join(', ')}` : ''} · {item.form} ({item.code})</option>)}
+              </select>
+              {medicinesQuery.isLoading && <p className="field-hint">Loading medicine list…</p>}
+              {medicinesQuery.isError && <p className="inline-error" role="alert">The medicine list could not be loaded. Please try again later.</p>}
+              {!medicinesQuery.isLoading && !medicinesQuery.isError && medicinesQuery.data?.length === 0 && <p className="field-hint">No medicines are available in the medicine catalogue.</p>}
+              {!medicinesQuery.isLoading && medicinesQuery.data?.length && filteredMedicines.length === 0 && <p className="field-hint">No medicines match your search.</p>}
+            </div>
+            <div><label className="field-label" htmlFor="new-quantity">Quantity</label><input id="new-quantity" name="quantity" type="number" min="0" step="1" required data-testid="input-new-quantity" /></div>
+            <div><label className="field-label" htmlFor="new-threshold">Low stock threshold</label><input id="new-threshold" name="low_stock_threshold" type="number" min="0" step="1" defaultValue="0" data-testid="input-new-threshold" /></div>
+            <div><label className="field-label" htmlFor="new-price">Unit price <span className="optional-label">optional</span></label><input id="new-price" name="unit_price" type="number" min="0" step="0.01" data-testid="input-new-price" /></div>
+            <Button type="submit" disabled={addInventory.isPending} testId="button-add-inventory">{addInventory.isPending ? 'AddingÃ¢â‚¬Â¦' : 'Add to inventory'} <Plus size={15} /></Button>
+          </form>
+          {addInventory.isError && <p className="inline-error" role="alert" data-testid="status-add-inventory-error">The inventory item could not be added. Confirm the medicine identifier.</p>}
+        </details>
+      </section>
+      <details className="workspace-edit surface"><summary><span><ClipboardCheck size={16} /> Check a prescription</span><ChevronDown size={16} /></summary>
+        <form className="workspace-form" onSubmit={submitPrescription} data-testid="form-verify-prescription">
+          <div><label className="field-label" htmlFor="prescription-code">Prescription code</label><input id="prescription-code" name="prescription_code" required data-testid="input-prescription-code" /></div>
+          <div><label className="field-label" htmlFor="prescriber-name">Prescriber name</label><input id="prescriber-name" name="prescriber_name" required data-testid="input-prescriber-name" /></div>
+          <div><label className="field-label" htmlFor="patient-name">Patient name</label><input id="patient-name" name="patient_name" required data-testid="input-patient-name" /></div>
+          <div><label className="field-label" htmlFor="prescription-medicines">Medicines <span className="optional-label">comma separated</span></label><input id="prescription-medicines" name="medicines" required data-testid="input-prescription-medicines" /></div>
+          <div className="workspace-form-wide"><label className="field-label" htmlFor="prescription-notes">Notes <span className="optional-label">optional</span></label><input id="prescription-notes" name="notes" data-testid="input-prescription-notes" /></div>
+          <Button type="submit" disabled={verifyPrescription.isPending} testId="button-verify-prescription">{verifyPrescription.isPending ? 'ReviewingÃ¢â‚¬Â¦' : 'Submit for verification'} <ArrowRight size={15} /></Button>
+        </form>
+        {verifyPrescription.isError && <p className="inline-error" role="alert" data-testid="status-prescription-error">This prescription could not be submitted for review.</p>}
+      </details>
+      <div className="workspace-two-col">
+        <section className="dashboard-section"><div className="dashboard-section-heading"><div><span className="eyebrow">Prescription review</span><h2>Recent checks</h2></div></div>
+          {checks.isLoading ? <LoadingBlock /> : checks.isError ? <ErrorPanel retry={() => checks.refetch()} /> : checks.data?.length ? <div className="check-list surface">{checks.data.map(check => <article className="check-row" key={check.id} data-testid={`row-prescription-${check.id}`}><span className={`check-indicator check-${check.status}`}><ClipboardCheck size={17} /></span><div><strong>{check.prescription_code}</strong><p>{check.notes || check.findings.join(' Ã‚Â· ') || 'No additional notes'}</p><span>{new Date(check.checked_at).toLocaleString()}</span></div><span className="status-badge">{check.status.replace('_', ' ')}</span></article>)}</div> : <div className="empty-compact surface"><ClipboardCheck size={19} /><div><strong>No prescription checks yet</strong><p>Completed checks will appear here.</p></div></div>}
+        </section>
+        <section className="dashboard-section"><div className="dashboard-section-heading"><div><span className="eyebrow">Stock activity</span><h2>Recent movements</h2></div></div>
+          {movements.isLoading && firstInventoryId ? <LoadingBlock /> : movements.isError ? <ErrorPanel retry={() => movements.refetch()} /> : movements.data?.length ? <div className="movement-list surface">{movements.data.map(item => <div className="movement-row" key={item.id} data-testid={`row-stock-movement-${item.id}`}><span className={`movement-icon ${item.change < 0 ? 'movement-down' : ''}`}>{item.change < 0 ? <ArrowDownRight size={16} /> : <Plus size={16} />}</span><div><strong>{item.reason}</strong><span>{new Date(item.created_at).toLocaleString()}</span></div><b>{item.change > 0 ? '+' : ''}{item.change}</b></div>)}</div> : <div className="empty-compact surface"><Activity size={19} /><div><strong>No recent movement data</strong><p>Stock activity appears when recorded.</p></div></div>}
+        </section>
+      </div>
+      <section className="interaction-tool surface"><div className="section-title"><span className="section-symbol"><ShieldCheck size={18} /></span><div><h2>Check medicine interactions</h2><p>Enter medicine identifiers from your pharmacy reference.</p></div></div>
+        <form className="interaction-form" onSubmit={event => { event.preventDefault(); const ids = medicineIds.split(',').map(value => value.trim()).filter(Boolean); if (ids.length < 2 || ids.length > 10) return; interactionCheck.mutate({ data: { medicine_ids: ids } }, { onSuccess: result => setInteractionResult(result) }); }} data-testid="form-interaction-check">
+          <label className="sr-only" htmlFor="medicine-ids">Medicine identifiers</label><input id="medicine-ids" value={medicineIds} onChange={event => setMedicineIds(event.target.value)} placeholder="Enter 2Ã¢â‚¬â€œ10 medicine IDs, separated by commas" data-testid="input-medicine-ids" />
+          <Button type="submit" disabled={interactionCheck.isPending || medicineIds.split(',').filter(value => value.trim()).length < 2} testId="button-check-interactions">{interactionCheck.isPending ? 'CheckingÃ¢â‚¬Â¦' : 'Check interactions'} <ArrowRight size={16} /></Button>
+        </form>
+        {interactionCheck.isError && <p className="inline-error" role="alert" data-testid="status-interaction-error">The interaction service could not complete this check. Confirm medicines with a pharmacist.</p>}
+        {interactionResult !== null && <pre className="interaction-output" data-testid="content-interaction-result">{JSON.stringify(interactionResult, null, 2)}</pre>}
+      </section>
+    </>}
+  </div>;
+}
+
+function AdminPage() {
+  const queryClient = useQueryClient();
+  const current = useGetCurrentUser({ query: { queryKey: getGetCurrentUserQueryKey(), retry: false } });
+  const analytics = useGetAdminAnalytics({ query: { queryKey: getGetAdminAnalyticsQueryKey(), enabled: current.data?.role === 'admin', retry: false } });
+  const metrics = useGetModelMetrics({ query: { queryKey: getGetModelMetricsQueryKey(), enabled: current.data?.role === 'admin', retry: false } });
+  const knowledge = useGetKnowledgeBase({ query: { queryKey: getGetKnowledgeBaseQueryKey(), enabled: current.data?.role === 'admin', retry: false } });
+  const adminMedicines = useGetAdminMedicines({ query: { queryKey: getGetAdminMedicinesQueryKey(), enabled: current.data?.role === 'admin', retry: false } });
+  const addMedicine = useMutation(getAddAdminMedicineMutationOptions({
+    mutation: {
+      onSuccess: () => {
+        queryClient.invalidateQueries({ queryKey: getGetAdminMedicinesQueryKey() });
+        queryClient.invalidateQueries({ queryKey: getGetPharmacyMedicinesQueryKey() });
+      },
+    },
+  }));
+  const alerts = useGetEmergencyAlerts(undefined, { query: { queryKey: getGetEmergencyAlertsQueryKey(), enabled: current.data?.role === 'admin', retry: false } });
+  const pharmacists = useGetPharmacists(undefined, { query: { queryKey: getGetPharmacistsQueryKey(), enabled: current.data?.role === 'admin', retry: false } });
+  const approve = useMutation(getApprovePharmacistMutationOptions({ mutation: { onSuccess: () => queryClient.invalidateQueries({ queryKey: getGetPharmacistsQueryKey() }) } }));
+  const reject = useMutation(getRejectPharmacistMutationOptions({ mutation: { onSuccess: () => queryClient.invalidateQueries({ queryKey: getGetPharmacistsQueryKey() }) } }));
+  const acknowledge = useMutation(getAcknowledgeAlertMutationOptions({ mutation: { onSuccess: () => queryClient.invalidateQueries({ queryKey: getGetEmergencyAlertsQueryKey() }) } }));
+  const addKnowledge = useMutation(getAddKnowledgeMutationOptions({ mutation: { onSuccess: () => queryClient.invalidateQueries({ queryKey: getGetKnowledgeBaseQueryKey() }) } }));
+  const retrain = useMutation(getRetrainModelMutationOptions({ mutation: { onSuccess: () => queryClient.invalidateQueries({ queryKey: getGetModelMetricsQueryKey() }) } }));
+  const submitKnowledge = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
+    const payload: KnowledgeInput = {
+      disease_name: String(form.get('disease_name')).trim(),
+      symptoms: String(form.get('symptoms')).trim(),
+      recommended_medicine: String(form.get('recommended_medicine')).trim(),
+    };
+    addKnowledge.mutate({ data: payload }, { onSuccess: () => formElement.reset() });
+  };
+
+  const submitMedicine = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
+    const payload: AdminMedicineInput = {
+      code: String(form.get('code')).trim().toUpperCase(),
+      generic_name: String(form.get('generic_name')).trim(),
+      brand_names: String(form.get('brand_names') || '')
+        .split(',')
+        .map((brand) => brand.trim())
+        .filter(Boolean),
+      medicine_type: String(form.get('medicine_type')) as AdminMedicineInput['medicine_type'],
+      form: String(form.get('form')).trim().toLowerCase(),
+    };
+    addMedicine.mutate({ data: payload }, { onSuccess: () => formElement.reset() });
+  };
+  if (current.isLoading) return <div className="page-wrap"><LoadingBlock /></div>;
+  if (current.isError || current.data?.role !== 'admin') return <WorkspaceSignIn kind="administrator" message={current.data ? 'Administrator access is required for this workspace.' : undefined} />;
+  const a = analytics.data;
+  const m = metrics.data;
+
+return <div className="admin-layout">
+  <aside className="admin-sidebar">
+    <div className="admin-sidebar-brand">
+      <IconMark />
+      <div><strong>CarePath AI</strong><span>Health platform</span></div>
+    </div>
+    <div className="admin-sidebar-label">Workspace</div>
+    <nav className="admin-sidebar-nav" aria-label="Admin navigation">
+      <a className="active" href="#admin-overview"><Activity size={17} /> Dashboard</a>
+      <a href="#admin-clinical"><Stethoscope size={17} /> Clinical management</a>
+      <a href="#admin-medicines"><Pill size={17} /> Medicine catalogue</a>
+      <a href="#admin-pharmacists"><Users size={17} /> Pharmacist applications</a>
+      <a href="#admin-alerts"><CircleAlert size={17} /> Emergency alerts</a>
+      <a href="#admin-knowledge"><BookOpen size={17} /> Knowledge base</a>
+      <a href="#admin-model"><HeartHandshake size={17} /> AI model</a>
+    </nav>
+    <div className="admin-sidebar-bottom">
+      <strong><ShieldCheck size={14} /> Administrator access</strong>
+      Manage platform information and monitor healthcare services.
+    </div>
+  </aside>
+  <div className="admin-main">
+    <header className="admin-topbar">
+      <div className="admin-topbar-title">
+        <strong>Programme overview</strong>
+        <span>CarePath AI / Administration</span>
+      </div>
+      <div className="admin-profile">
+        <span className="admin-profile-avatar">{(current.data.full_name || current.data.username).slice(0, 1).toUpperCase()}</span>
+        <span>{current.data.full_name || current.data.username}</span>
+      </div>
+    </header>
+  <div className="page-wrap admin-wrap">
+  <div className="admin-hero">
+    <div>
+      <span className="eyebrow">CAREPATH AI · PROGRAMME OVERSIGHT</span>
+      <h1>Administrator Dashboard</h1>
+      <p>Monitor healthcare services, manage medicine information, review applications, and oversee platform activity.</p>
+    </div>
+    <div className="admin-hero-status">
+      <span className="admin-live-dot" />
+      Administrator workspace
+    </div>
+  </div>
+
+  <div className="prototype-notice">
+    <Info size={18} />
+    <p>
+      <strong>Prototype environment.</strong> Clinical content and model measures are provisional and require qualified review before any real-world use.
+    </p>
+  </div>
+
+  {/* Manage symptoms, diseases and their relationships */}
+  <div id="admin-clinical"><AdminClinicalManager /></div>
+
+  <section id="admin-medicines" className="dashboard-section" data-testid="section-admin-medicine-catalogue">
+    <div className="dashboard-section-heading">
+      <div>
+        <span className="eyebrow">Central reference</span>
+        <h2>Medicine catalogue</h2>
+      </div>
+      <span className="data-label">{adminMedicines.data?.length ?? 0} medicines</span>
+    </div>
+
+    <p className="section-description">
+      Manage the central list of medicines available for pharmacists to select when adding inventory.
+    </p>
+
+    <details className="workspace-edit surface">
+      <summary><span><Plus size={16} /> Add new medicine</span><ChevronDown size={16} /></summary>
+      <form className="workspace-form" onSubmit={submitMedicine} data-testid="form-add-admin-medicine">
+        <div>
+          <label className="field-label" htmlFor="admin-medicine-code">Medicine code</label>
+          <input id="admin-medicine-code" name="code" required minLength={2} maxLength={30} placeholder="e.g. MED-010" data-testid="input-admin-medicine-code" />
+        </div>
+        <div>
+          <label className="field-label" htmlFor="admin-medicine-name">Generic name</label>
+          <input id="admin-medicine-name" name="generic_name" required minLength={2} maxLength={140} placeholder="e.g. Paracetamol" data-testid="input-admin-medicine-name" />
+        </div>
+        <div>
+          <label className="field-label" htmlFor="admin-medicine-brands">Brand names</label>
+          <input id="admin-medicine-brands" name="brand_names" placeholder="Comma-separated, e.g. Panadol, Calpol" data-testid="input-admin-medicine-brands" />
+        </div>
+        <div>
+          <label className="field-label" htmlFor="admin-medicine-type">Medicine type</label>
+          <select id="admin-medicine-type" name="medicine_type" defaultValue="OTC" data-testid="select-admin-medicine-type">
+            <option value="OTC">Over the counter (OTC)</option>
+            <option value="PRESCRIPTION_ONLY">Prescription only</option>
+            <option value="HOME_REMEDY">Home remedy</option>
+          </select>
+        </div>
+        <div>
+          <label className="field-label" htmlFor="admin-medicine-form">Medicine form</label>
+          <select id="admin-medicine-form" name="form" defaultValue="tablet" data-testid="select-admin-medicine-form">
+            <option value="tablet">Tablet</option>
+            <option value="capsule">Capsule</option>
+            <option value="syrup">Syrup</option>
+            <option value="injection">Injection</option>
+            <option value="cream">Cream</option>
+            <option value="gel">Gel</option>
+            <option value="spray">Spray</option>
+            <option value="sachets">Sachets</option>
+            <option value="other">Other</option>
+          </select>
+        </div>
+        <div className="workspace-form-wide">
+          <button type="submit" disabled={addMedicine.isPending} data-testid="button-add-admin-medicine">
+            {addMedicine.isPending ? 'Adding medicine...' : 'Add medicine to catalogue'}
+          </button>
+        </div>
+      </form>
+      {addMedicine.isError && <p className="inline-error" role="alert" data-testid="status-add-admin-medicine-error">The medicine could not be added. Check that its code and generic name are unique.</p>}
+      {addMedicine.isSuccess && <p className="mutation-success" role="status" data-testid="status-add-admin-medicine-success">Medicine added to the central catalogue.</p>}
+      <p className="form-note">Only catalogue details are entered here. Dosage, contraindications and other clinical guidance must be reviewed separately by qualified professionals.</p>
+    </details>
+
+    <div className="dashboard-section-heading">
+      <div><h3>Existing medicines</h3></div>
+    </div>
+    {adminMedicines.isLoading ? <LoadingBlock /> : adminMedicines.isError ? <ErrorPanel retry={() => adminMedicines.refetch()} message="The medicine catalogue could not be loaded." /> : adminMedicines.data?.length ? (
+      <div className="table-wrap surface">
+        <table>
+          <thead><tr><th>Code</th><th>Generic name</th><th>Brand names</th><th>Type</th><th>Form</th></tr></thead>
+          <tbody>
+            {adminMedicines.data.map(item => (
+              <tr key={item.id} data-testid={`row-admin-medicine-${item.id}`}>
+                <td><strong>{item.code}</strong></td>
+                <td>{item.generic_name}</td>
+                <td>{item.brand_names?.length ? item.brand_names.join(', ') : '—'}</td>
+                <td>{item.medicine_type.replaceAll('_', ' ')}</td>
+                <td>{item.form}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    ) : <div className="empty-compact surface" data-testid="status-admin-medicines-empty">No medicines are in the catalogue yet.</div>}
+  </section>
+
+
+
+    <section id="admin-overview" className="dashboard-section"><div className="dashboard-section-heading"><div><span className="eyebrow">Service pulse</span><h2>Activity at a glance</h2></div></div>
+      {analytics.isLoading ? <LoadingBlock /> : analytics.isError ? <ErrorPanel retry={() => analytics.refetch()} message="Analytics could not be loaded." /> : a ? <div className="metric-grid" data-testid="content-admin-analytics">
+        <MetricCard label="Consultations" value={a.total_consultations.toLocaleString()} note="Total to date" icon={<Users size={18} />} />
+        <MetricCard label="Urgent flags" value={a.emergency_count.toLocaleString()} note="Emergency signals raised" icon={<CircleAlert size={18} />} />
+        <MetricCard label="Low-confidence rate" value={`${(a.low_confidence_rate * (a.low_confidence_rate <= 1 ? 100 : 1)).toFixed(1)}%`} note="Results flagged for caution" icon={<Info size={18} />} />
+        <MetricCard label="Helpful feedback" value={`${(a.helpful_rate * (a.helpful_rate <= 1 ? 100 : 1)).toFixed(1)}%`} note="Based on submitted feedback" icon={<HeartHandshake size={18} />} />
+        <MetricCard label="Average response" value={`${a.average_response_time_ms} ms`} note="Service response time" icon={<Clock3 size={18} />} />
+      </div> : <div className="empty-compact surface">Analytics are not available.</div>}
+      {a?.top_diseases?.length ? <div className="top-conditions surface"><strong>Most common result labels</strong><div>{a.top_diseases.map((disease, index) => <span key={`${disease}-${index}`}>{disease}</span>)}</div></div> : null}
+    </section>
+    <div className="workspace-two-col admin-panels">
+      <section id="admin-pharmacists" className="dashboard-section"><div className="dashboard-section-heading"><div><span className="eyebrow">Needs attention</span><h2>Pharmacist applications</h2></div></div>
+        {pharmacists.isLoading ? <LoadingBlock /> : pharmacists.isError ? <ErrorPanel retry={() => pharmacists.refetch()} /> : pharmacists.data?.length ? <div className="review-list surface">{pharmacists.data.map((person, index) => <article className="review-row review-row-action" key={person.id} data-testid={`row-pharmacist-${person.id}`}><div className="review-initial">{person.pharmacy_name.slice(0, 1).toUpperCase()}</div><div><strong>{person.pharmacy_name}</strong><span>{person.area || 'Area not provided'} Ã‚Â· License {person.license_number}</span></div><span className={`status-badge ${person.status === 'pending' ? 'pending-badge' : ''}`}>{person.status}</span>{person.status === 'pending' && <div className="row-actions"><button onClick={() => approve.mutate({ id: person.id })} disabled={approve.isPending || reject.isPending} data-testid={`button-approve-pharmacist-${person.id}`}>Approve</button><button className="reject-action" onClick={() => { if (window.confirm('Reject this pharmacist application?')) reject.mutate({ id: person.id }); }} disabled={approve.isPending || reject.isPending} data-testid={`button-reject-pharmacist-${person.id}`}>Reject</button></div>}<span className="row-index">{String(index + 1).padStart(2, '0')}</span></article>)}</div> : <div className="empty-compact surface"><Users size={19} /><div><strong>No applications to review</strong><p>There are no pharmacist records to display.</p></div></div>}
+        {(approve.isError || reject.isError) && <p className="inline-error" role="alert" data-testid="status-pharmacist-action-error">The application status could not be updated.</p>}
+      </section>
+      <section id="admin-alerts" className="dashboard-section"><div className="dashboard-section-heading"><div><span className="eyebrow">Safety monitoring</span><h2>Emergency signals</h2></div></div>
+        {alerts.isLoading ? <LoadingBlock /> : alerts.isError ? <ErrorPanel retry={() => alerts.refetch()} /> : alerts.data?.length ? <div className="alert-list surface">{alerts.data.map(alert => <article className="alert-row" key={alert.id} data-testid={`row-emergency-alert-${alert.id}`}><span className={`alert-severity severity-${alert.severity}`}><CircleAlert size={16} /></span><div><strong>{alert.area || 'Area not provided'}</strong><p>{alert.symptoms_summary}</p><span>{new Date(alert.created_at).toLocaleString()}</span></div><span className={`alert-state state-${alert.status}`}>{alert.status}</span>{alert.status === 'open' && <button className="row-action-button" onClick={() => acknowledge.mutate({ id: alert.id })} disabled={acknowledge.isPending} data-testid={`button-acknowledge-alert-${alert.id}`}>Acknowledge</button>}</article>)}</div> : <div className="empty-compact surface"><ShieldCheck size={19} /><div><strong>No emergency alerts</strong><p>There are no alerts to display.</p></div></div>}
+        {acknowledge.isError && <p className="inline-error" role="alert">The alert could not be acknowledged.</p>}
+      </section>
+    </div>
+    <div className="workspace-two-col admin-panels">
+      <section id="admin-knowledge" className="dashboard-section"><div className="dashboard-section-heading"><div><span className="eyebrow">Clinical reference</span><h2>Knowledge base</h2></div><span className="data-label">{knowledge.data?.length ?? "—"} records</span></div>
+        {knowledge.isLoading ? <LoadingBlock /> : knowledge.isError ? <ErrorPanel retry={() => knowledge.refetch()} /> : knowledge.data?.length ? <div className="knowledge-list surface">{knowledge.data.map(record => <details key={record.id} className="knowledge-row" data-testid={`row-knowledge-${record.id}`}><summary><div><strong>{record.disease}</strong><span>{record.symptoms.join(' Ã‚Â· ')}</span></div><ChevronDown size={16} /></summary><div className="knowledge-details"><p><strong>Medicine reference:</strong> {record.medicine || 'Not specified'}</p><p><strong>Severity indicator:</strong> {record.severity} Ã‚Â· <strong>Requires doctor:</strong> {record.requires_doctor ? 'Yes' : 'No'}</p></div></details>)}</div> : <div className="empty-compact surface">No knowledge records are available.</div>}
+        <details className="workspace-edit surface"><summary><span><Plus size={16} /> Add knowledge record</span><ChevronDown size={16} /></summary>
+          <form className="workspace-form" onSubmit={submitKnowledge} data-testid="form-add-knowledge">
+            <div><label className="field-label" htmlFor="knowledge-disease">Condition name</label><input id="knowledge-disease" name="disease_name" required data-testid="input-knowledge-disease" /></div>
+            <div><label className="field-label" htmlFor="knowledge-symptoms">Symptoms</label><input id="knowledge-symptoms" name="symptoms" required data-testid="input-knowledge-symptoms" /></div>
+            <div className="workspace-form-wide"><label className="field-label" htmlFor="knowledge-medicine">Recommended medicine reference</label><input id="knowledge-medicine" name="recommended_medicine" required data-testid="input-knowledge-medicine" /></div>
+            <p className="workspace-warning"><Info size={14} /> Enter only reviewed reference content. This prototype has no clinician-review workflow.</p>
+            <Button type="submit" disabled={addKnowledge.isPending} testId="button-add-knowledge">{addKnowledge.isPending ? 'SubmittingÃ¢â‚¬Â¦' : 'Add reference'} <Plus size={15} /></Button>
+          </form>
+          {addKnowledge.isError && <p className="inline-error" role="alert" data-testid="status-add-knowledge-error">The record could not be added.</p>}
+        </details>
+      </section>
+      <section id="admin-model" className="dashboard-section"><div className="dashboard-section-heading"><div><span className="eyebrow">Model monitoring</span><h2>Current model metrics</h2></div></div>
+        {metrics.isLoading ? <LoadingBlock /> : metrics.isError ? <ErrorPanel retry={() => metrics.refetch()} message="Model metrics are not available." /> : m ? <><div className="model-card surface" data-testid="content-model-metrics"><div className="model-heading"><div><strong>{m.version}</strong><span>{m.model_type}</span></div><span className={`model-mode ${m.is_limited_mode ? 'limited-mode' : ''}`}>{m.is_limited_mode ? 'Limited mode' : 'Standard mode'}</span></div><div className="model-metrics">{[['Accuracy', m.accuracy], ['Precision', m.precision], ['Recall', m.recall], ['F1 score', m.f1], ['Top-three accuracy', m.top3_accuracy]].map(([label, value]) => <div key={String(label)}><span>{label}</span><strong>{typeof value === 'number' ? `${(value * (value <= 1 ? 100 : 1)).toFixed(1)}%` : value}</strong></div>)}</div><p className="model-trained">Last trained {new Date(m.trained_at).toLocaleDateString()}</p><div className="model-caveat"><Info size={15} /> Evaluation measures are provisional and are not evidence of clinical effectiveness.</div></div><Button className="retrain-button" onClick={() => { if (window.confirm('Request model retraining using the configured training data?')) retrain.mutate(); }} disabled={retrain.isPending} variant="outline" testId="button-retrain-model">{retrain.isPending ? 'RetrainingÃ¢â‚¬Â¦' : 'Request model retraining'} <Activity size={15} /></Button>{retrain.isError && <p className="inline-error" role="alert" data-testid="status-retrain-error">Retraining could not be started.</p>}{retrain.isSuccess && <p className="mutation-success" role="status" data-testid="status-retrain-success">Model metrics refreshed from the service.</p>}</> : <div className="empty-compact surface">Model metrics are not available.</div>}
+      </section>
+    </div>
+    <div className="admin-footer-note"><ShieldCheck size={16} /> Changes use the configured programme endpoints. Clinical content remains provisional until reviewed by qualified professionals.</div>
+  </div>
+</div>
+</div>;
+}
+
+function MetricCard({ label, value, note, icon }: { label: string; value: string; note: string; icon: ReactNode }) {
+  return <article className="metric-card surface"><span className="metric-icon">{icon}</span><span className="metric-label">{label}</span><strong data-testid={`text-metric-${label.toLowerCase().replaceAll(' ', '-')}`}>{value}</strong><small>{note}</small></article>;
+}
+
+function WorkspaceSignIn({ kind, message }: { kind: string; message?: string }) {
+  return <div className="page-wrap narrow"><PageHeading eyebrow="Restricted workspace" title={kind === 'pharmacist' ? 'Pharmacy workspace' : 'Administrator workspace'} description={message || 'Sign in with the appropriate account to continue.'} /><div className="empty-state surface"><span className="empty-icon"><LockKeyhole size={22} /></span><h2>Access is protected</h2><p>This workspace is available only to approved accounts. Patient symptom checks remain open to everyone.</p><Link className="button button-primary" href="/login" data-testid="link-workspace-login">Sign in <ArrowRight size={16} /></Link></div><Link href="/" className="back-link" data-testid="link-workspace-home"><ArrowLeft size={15} /> Return to symptom check</Link></div>;
+}
+
+function AboutPage() {
+  const health = useHealthCheck({ query: { queryKey: getHealthCheckQueryKey(), retry: false } });
+  return <div className="page-wrap about-wrap">
+    <div className="about-hero fade-up"><div className="eyebrow"><span className="eyebrow-dot" /> A guide, not a diagnosis</div><h1 className="brand-serif">Better questions.<br /><em>Clearer next steps.</em></h1><p>Carepath is a community health-information prototype designed to help adults make sense of symptoms and prepare for a conversation with a health professional.</p><div className="about-status"><span className={`status-dot ${health.isError ? 'status-dot-muted' : ''}`} /> Prototype service: {health.data?.status || (health.isLoading ? 'checking' : 'status unavailable')}</div></div>
+    <div className="about-content">
+      <section className="about-block"><div className="about-number">01</div><div><span className="eyebrow">The purpose</span><h2>A calmer first step</h2><p>When you feel unwell, it can be hard to know what details matter or where to turn. This assistant helps organize what you share and offers general information that may help you plan a next step.</p><p>It is made for adults in rural and underserved communities, where getting timely health information can be difficult.</p></div></section>
+      <section className="about-block"><div className="about-number">02</div><div><span className="eyebrow">How it works</span><h2>Your words guide the conversation</h2><p>You can describe symptoms in your own words. The service may identify matching symptom terms and return possible explanations, safety guidance, and general care information.</p><div className="about-process"><div><span>1</span><strong>Describe</strong><small>Share what you notice</small></div><ArrowRight size={17} /><div><span>2</span><strong>Review</strong><small>Consider possible explanations</small></div><ArrowRight size={17} /><div><span>3</span><strong>Decide</strong><small>Choose a sensible next step</small></div></div></div></section>
+      <section className="about-block"><div className="about-number">03</div><div><span className="eyebrow">Data and safeguards</span><h2>Transparent about what it canÃ¢â‚¬â„¢t do</h2><p>Information is generated from the serviceÃ¢â‚¬â„¢s configured symptom, knowledge, and model sources. The assistant may use automated language support, but it cannot examine you, verify every detail, or know your full medical history.</p><div className="limit-grid"><div className="limit-item"><ShieldCheck size={18} /><div><strong>Not a diagnosis</strong><span>Possible explanations are estimates, not clinical conclusions.</span></div></div><div className="limit-item"><Users size={18} /><div><strong>Not a substitute for care</strong><span>Only a qualified health professional can assess your needs.</span></div></div><div className="limit-item"><CircleAlert size={18} /><div><strong>Urgent symptoms need urgent help</strong><span>Do not wait for an online response if you feel seriously unwell.</span></div></div><div className="limit-item"><Info size={18} /><div><strong>Data may be incomplete</strong><span>Local services and medicine information may not be current.</span></div></div></div></div></section>
+      <section className="prototype-status-block"><div className="prototype-seal"><Info size={20} /></div><div><span className="eyebrow">Bachelor project prototype</span><h2>Medical content is provisional</h2><p>Clinical and medicine information is pending review by qualified clinicians and pharmacists. This prototype is for evaluation and education only, and must not be relied on for diagnosis or treatment.</p></div></section>
+      <div className="about-cta"><div><span className="eyebrow">Ready when you are</span><h2>Start with what youÃ¢â‚¬â„¢re noticing.</h2></div><Link href="/" className="button button-primary" data-testid="link-about-start">Check symptoms <ArrowRight size={17} /></Link></div>
+    </div>
+  </div>;
+}
+
+function App() {
+  return <QueryClientProvider client={queryClient}><WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, '')}><RootRouter /></WouterRouter></QueryClientProvider>;
+}
+
+export default App;
+
+
+
+

@@ -1,0 +1,7 @@
+backend 
+
+$env:PORT = "8001"; & ".\.venv\Scripts\python.exe" -m uvicorn backend.main:app --app-dir ".\artifacts\api-server" --host 127.0.0.1 --port 8001
+
+frondend 
+
+$env:PORT = "5000"; $env:BASE_PATH = "/"; pnpm --filter @workspace/community-health-assistant run dev

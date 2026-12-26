@@ -1,0 +1,55 @@
+step1..Set the correct database for this session
+
+$url = @'
+import os
+from sqlalchemy.engine import make_url
+
+current = make_url(os.environ["DATABASE_URL"])
+correct = current.set(database="ai_health_assistant")
+print(correct.render_as_string(hide_password=False))
+'@ | & ".\.venv\Scripts\python.exe" -
+
+$env:DATABASE_URL = $url
+
+@'
+import os
+from sqlalchemy import create_engine, text
+
+engine = create_engine(os.environ["DATABASE_URL"])
+with engine.connect() as conn:
+    print("ACTIVE DATABASE:", conn.execute(text("SELECT current_database()")).scalar())
+engine.dispose()
+'@ | & ".\.venv\Scripts\python.exe" -
+
+output correct 
+ACTIVE DATABASE: ai_health_assistant
+
+
+step2..Start the backend
+
+$env:PORT = "8000"
+
+& ".\AI-Community-Health-Assistant\.venv\Scripts\python.exe" -m uvicorn backend.main:app --app-dir ".\AI-Community-Health-Assistant\artifacts\api-server" --host 127.0.0.1 --port 8000
+
+or
+
+$env:PORT = "8000"
+& ".\AI-Community-Health-Assistant\.venv\Scripts\python.exe" -m uvicorn backend.main:app --app-dir ".\AI-Community-Health-Assistant\artifacts\api-server" --host 127.0.0.1 --port 8000
+
+
+correct output 
+Application startup complete.
+Uvicorn running on http://127.0.0.1:8000
+
+
+step3..Start the frontend
+cd "$HOME\Downloads\AI-Community-Health-Assistant\AI-Community-Health-Assistant"
+
+$env:PORT = "5000"
+$env:BASE_PATH = "/"
+
+pnpm --filter @workspace/community-health-assistant run dev
+
+or
+
+$env:PORT = "5000"; $env:BASE_PATH = "/"; pnpm --dir ".\AI-Community-Health-Assistant" --filter @workspace/community-health-assistant run dev
