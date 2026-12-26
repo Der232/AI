@@ -1,0 +1,8 @@
+{
+  "buildCommand": "pnpm --filter @workspace/community-health-assistant run build",
+  "outputDirectory": "artifacts/community-health-assistant/dist/public",
+  "installCommand": "pnpm install --frozen-lockfile",
+  "rewrites": [
+    { "source": "/(.*)", "destination": "/index.html" }
+  ]
+}

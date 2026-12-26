@@ -1,0 +1,28 @@
+kind = "web"
+previewPath = "/"
+title = "AI Community Health Assistant"
+description = "A mobile-first health information app for adults to review symptoms, see cautious probability-based guidance, and connect with local pharmacy resources, with separate patient, pharmacist, and administrator tools."
+version = "1.0.0"
+id = "artifacts/community-health-assistant"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 21667
+
+[services.development]
+run = "pnpm --filter @workspace/community-health-assistant run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/community-health-assistant", "run", "build" ]
+serve = "static"
+publicDir = "artifacts/community-health-assistant/dist/public"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "21667"
+BASE_PATH = "/"

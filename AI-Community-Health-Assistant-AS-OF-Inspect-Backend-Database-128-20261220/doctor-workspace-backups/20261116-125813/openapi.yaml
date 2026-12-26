@@ -1,0 +1,1382 @@
+openapi: 3.1.0
+info:
+  # Do not change the title, if the title changes, the import paths will be broken
+  title: Api
+  version: 0.1.0
+  description: API for the AI Community Health Assistant
+servers:
+  - url: /api
+    description: Base API path
+tags:
+  - name: health
+  - name: auth
+  - name: consultation
+  - name: pharmacy
+  - name: admin
+paths:
+  /healthz:
+    get:
+      operationId: healthCheck
+      tags: [health]
+      summary: Health check
+      responses:
+        "200":
+          description: API and model status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+  /auth/register:
+    post:
+      operationId: registerUser
+      tags: [auth]
+      summary: Register a patient or pharmacist
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterInput"
+      responses:
+        "201":
+          description: Account created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResult"
+  /auth/login:
+    post:
+      operationId: loginUser
+      tags: [auth]
+      summary: Sign in
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginInput"
+      responses:
+        "200":
+          description: Signed in
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResult"
+  /auth/me:
+    get:
+      operationId: getCurrentUser
+      tags: [auth]
+      summary: Get the signed-in user
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Current user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+  /auth/change-password:
+    post:
+      operationId: changeAdminPassword
+      tags: [auth]
+      summary: Change the signed-in administrator's password
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChangePasswordInput"
+      responses:
+        "200":
+          description: Password updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                required: [message]
+        "400":
+          description: Current password is incorrect or password is unchanged
+        "401":
+          description: Authentication required
+        "403":
+          description: Administrator access required
+  /symptoms:
+    get:
+      operationId: getSymptoms
+      tags: [consultation]
+      summary: Search canonical symptoms
+      parameters:
+        - name: q
+          in: query
+          required: false
+          schema: { type: string }
+      responses:
+        "200":
+          description: Matching symptoms
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Symptom" }
+  /symptoms/parse:
+    post:
+      operationId: parseSymptoms
+      tags: [consultation]
+      summary: Normalize free-text symptoms
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ParseSymptomsInput" }
+      responses:
+        "200":
+          description: Recognized symptoms and emergency signals
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ParseSymptomsResult" }
+  /consultations/diagnose:
+    post:
+      operationId: diagnoseSymptoms
+      tags: [consultation]
+      summary: Run a safety-first symptom consultation
+      security:
+        - bearerAuth: []
+        - {}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DiagnoseInput" }
+      responses:
+        "200":
+          description: Consultation guidance
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DiagnoseResult" }
+  /consultations:
+    get:
+      operationId: getConsultations
+      tags: [consultation]
+      summary: Get the signed-in user's consultation history
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Consultation history
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ConsultationSummary" }
+  /consultations/{id}:
+    get:
+      operationId: getConsultation
+      tags: [consultation]
+      summary: Get a consultation detail
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Consultation detail
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DiagnoseResult" }
+  /consultations/{id}/feedback:
+    post:
+      operationId: submitFeedback
+      tags: [consultation]
+      summary: Rate a consultation
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/FeedbackInput" }
+      responses:
+        "200":
+          description: Feedback saved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FeedbackResult" }
+  /interactions/check:
+    post:
+      operationId: checkInteractions
+      tags: [pharmacy]
+      summary: Check known interactions between selected medicines
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/InteractionCheckInput" }
+      responses:
+        "200":
+          description: Interaction findings
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Interaction" }
+  /pharmacy/profile:
+    get:
+      operationId: getPharmacyProfile
+      tags: [pharmacy]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Pharmacy account profile
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PharmacyProfile" }
+    put:
+      operationId: updatePharmacyProfile
+      tags: [pharmacy]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PharmacyProfileInput" }
+      responses:
+        "200":
+          description: Updated profile
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PharmacyProfile" }
+  /pharmacy/medicines:
+    get:
+      operationId: getPharmacyMedicines
+      tags: [pharmacy]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Available medicines for pharmacy inventory
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/PharmacyMedicineView" }
+  /pharmacy/inventory:
+    get:
+      operationId: getInventory
+      tags: [pharmacy]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: q
+          in: query
+          required: false
+          schema: { type: string }
+        - name: low_stock
+          in: query
+          required: false
+          schema: { type: boolean }
+      responses:
+        "200":
+          description: Pharmacy inventory
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/InventoryItem" }
+    post:
+      operationId: addInventoryItem
+      tags: [pharmacy]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/InventoryInput" }
+      responses:
+        "201":
+          description: Inventory item created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InventoryItem" }
+  /pharmacy/inventory/{id}/stock:
+    post:
+      operationId: updateStock
+      tags: [pharmacy]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/StockMovementInput" }
+      responses:
+        "200":
+          description: Updated stock and movement
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InventoryItem" }
+  /pharmacy/inventory/{id}/movements:
+    get:
+      operationId: getStockMovements
+      tags: [pharmacy]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Stock movement history
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/StockMovement" }
+  /pharmacy/prescriptions/verify:
+    post:
+      operationId: verifyPrescription
+      tags: [pharmacy]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PrescriptionInput" }
+      responses:
+        "200":
+          description: Checklist-based decision-support result
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PrescriptionCheck" }
+  /pharmacy/prescriptions:
+    get:
+      operationId: getPrescriptionChecks
+      tags: [pharmacy]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Recorded prescription checks
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/PrescriptionCheck" }
+  /pharmacy/alerts:
+    get:
+      operationId: getEmergencyAlerts
+      tags: [pharmacy]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema: { type: string, enum: [open, acknowledged, closed] }
+      responses:
+        "200":
+          description: Anonymous alerts for the pharmacy's area
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/EmergencyAlert" }
+  /pharmacy/alerts/{id}/acknowledge:
+    post:
+      operationId: acknowledgeAlert
+      tags: [pharmacy]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Alert acknowledged
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EmergencyAlert" }
+  /admin/medicines:
+    get:
+      operationId: getAdminMedicines
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Complete central medicine catalogue
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/PharmacyMedicineView" }
+    post:
+      operationId: addAdminMedicine
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AdminMedicineInput" }
+      responses:
+        "201":
+          description: Medicine added to the central catalogue
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PharmacyMedicineView" }
+        "409":
+          description: Medicine code or generic name already exists
+  /admin/knowledge:
+    get:
+      operationId: getKnowledgeBase
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Disease and symptom knowledge base
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/KnowledgeRecord" }
+    post:
+      operationId: addKnowledge
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/KnowledgeInput" }
+      responses:
+        "201":
+          description: Knowledge entry added
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/KnowledgeRecord" }
+  /admin/analytics:
+    get:
+      operationId: getAdminAnalytics
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Aggregate anonymized consultation metrics
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Analytics" }
+  /admin/model:
+    get:
+      operationId: getModelMetrics
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Model status and metrics
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ModelMetrics" }
+  /admin/model/retrain:
+    post:
+      operationId: retrainModel
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Training metrics for the knowledge base
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ModelMetrics" }
+  /admin/pharmacists:
+    get:
+      operationId: getPharmacists
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema: { type: string, enum: [pending, approved, rejected] }
+      responses:
+        "200":
+          description: Pharmacist applications
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/PharmacyProfile" }
+  /admin/pharmacists/{id}/approve:
+    post:
+      operationId: approvePharmacist
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Approved pharmacist
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PharmacyProfile" }
+  /admin/pharmacists/{id}/reject:
+    post:
+      operationId: rejectPharmacist
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Rejected pharmacist
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PharmacyProfile" }
+  /admin/symptoms:
+    get:
+      operationId: adminGetSymptoms
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: include_archived
+          in: query
+          required: false
+          schema: { type: boolean, default: true }
+      responses:
+        "200":
+          description: Symptoms, including archived symptoms when requested
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/AdminSymptomView" }
+    post:
+      operationId: adminCreateSymptom
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AdminSymptomCreate" }
+      responses:
+        "201":
+          description: Symptom created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminSymptomView" }
+
+  /admin/symptoms/{symptom_id}:
+    patch:
+      operationId: adminUpdateSymptom
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: symptom_id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AdminSymptomUpdate" }
+      responses:
+        "200":
+          description: Symptom updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminSymptomView" }
+
+  /admin/symptoms/{symptom_id}/archive:
+    post:
+      operationId: adminArchiveSymptom
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: symptom_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Symptom archived
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminSymptomView" }
+
+  /admin/symptoms/{symptom_id}/restore:
+    post:
+      operationId: adminRestoreSymptom
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: symptom_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Symptom restored
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminSymptomView" }
+
+  /admin/diseases:
+    get:
+      operationId: adminGetDiseases
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: include_archived
+          in: query
+          required: false
+          schema: { type: boolean, default: true }
+      responses:
+        "200":
+          description: Diseases, including archived diseases when requested
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/AdminDiseaseView" }
+    post:
+      operationId: adminCreateDisease
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AdminDiseaseCreate" }
+      responses:
+        "201":
+          description: Disease created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminDiseaseView" }
+
+  /admin/diseases/{disease_id}:
+    patch:
+      operationId: adminUpdateDisease
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: disease_id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AdminDiseaseUpdate" }
+      responses:
+        "200":
+          description: Disease updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminDiseaseView" }
+
+  /admin/diseases/{disease_id}/archive:
+    post:
+      operationId: adminArchiveDisease
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: disease_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Disease archived
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminDiseaseView" }
+
+  /admin/diseases/{disease_id}/restore:
+    post:
+      operationId: adminRestoreDisease
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: disease_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Disease restored
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminDiseaseView" }
+
+  /admin/diseases/{disease_id}/symptoms:
+    get:
+      operationId: adminGetDiseaseSymptoms
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: disease_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Symptoms mapped to the disease
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/AdminDiseaseSymptomView" }
+    post:
+      operationId: adminAddDiseaseSymptom
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: disease_id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AdminDiseaseSymptomInput" }
+      responses:
+        "201":
+          description: Symptom mapped to disease
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminDiseaseSymptomView" }
+
+  /admin/disease-symptom-mappings/{mapping_id}:
+    patch:
+      operationId: adminUpdateDiseaseSymptom
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: mapping_id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AdminDiseaseSymptomInput" }
+      responses:
+        "200":
+          description: Disease-symptom mapping updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminDiseaseSymptomView" }
+    delete:
+      operationId: adminDeleteDiseaseSymptom
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: mapping_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "204":
+          description: Disease-symptom mapping removed
+
+  /admin/users:
+    get:
+      operationId: adminGetUsers
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: role
+          in: query
+          required: false
+          schema: { type: string, enum: [patient, pharmacist, admin] }
+        - name: status_filter
+          in: query
+          required: false
+          schema: { type: string, enum: [active, pending, rejected] }
+        - name: search
+          in: query
+          required: false
+          schema: { type: string, maxLength: 120 }
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 500, default: 200 }
+      responses:
+        "200":
+          description: Managed user accounts
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/AdminUserView" }
+
+  /admin/users/{user_id}:
+    patch:
+      operationId: adminUpdateUser
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AdminUserUpdate" }
+      responses:
+        "200":
+          description: User account updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminUserView" }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    HealthStatus:
+      type: object
+      properties:
+        status: { type: string }
+        model_loaded: { type: boolean }
+      required: [status, model_loaded]
+    User:
+      type: object
+      properties:
+        id: { type: string }
+        username: { type: string }
+        full_name: { type: ["string", "null"] }
+        role: { type: string, enum: [patient, pharmacist, admin] }
+        area: { type: ["string", "null"] }
+        status: { type: string, enum: [active, pending, rejected] }
+      required: [id, username, role, status]
+    RegisterInput:
+      type: object
+      properties:
+        username: { type: string, minLength: 3, maxLength: 40 }
+        password: { type: string, minLength: 8 }
+        full_name: { type: string, maxLength: 120 }
+        role: { type: string, enum: [patient, pharmacist] }
+        pharmacy_name: { type: string }
+        license_number: { type: string }
+        area: { type: string }
+        phone: { type: string }
+      required: [username, password]
+    LoginInput:
+      type: object
+      properties:
+        username: { type: string }
+        password: { type: string }
+      required: [username, password]
+    ChangePasswordInput:
+      type: object
+      properties:
+        current_password: { type: string, minLength: 1, maxLength: 128, format: password }
+        new_password: { type: string, minLength: 8, maxLength: 128, format: password }
+      required: [current_password, new_password]
+    AuthResult:
+      type: object
+      properties:
+        access_token: { type: string }
+        token_type: { type: string }
+        user: { $ref: "#/components/schemas/User" }
+      required: [access_token, token_type, user]
+    Symptom:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        category: { type: string }
+        emergency_level: { type: integer }
+      required: [id, name, category, emergency_level]
+    ParseSymptomsInput:
+      type: object
+      properties:
+        text: { type: string, maxLength: 500 }
+      required: [text]
+    ParseSymptomsResult:
+      type: object
+      properties:
+        symptoms:
+          type: array
+          items: { $ref: "#/components/schemas/Symptom" }
+        unrecognized:
+          type: array
+          items: { type: string }
+        emergency:
+          type: boolean
+      required: [symptoms, unrecognized, emergency]
+    DiagnoseInput:
+      type: object
+      properties:
+        text: { type: string, maxLength: 500 }
+        symptom_ids:
+          type: array
+          items: { type: string }
+          maxItems: 10
+        age_years: { type: integer, minimum: 0, maximum: 120 }
+        age_group: { type: string, enum: [adult, elderly] }
+        is_pregnant: { type: boolean }
+        allergies:
+          type: array
+          items: { type: string }
+        current_medications:
+          type: array
+          items: { type: string }
+        area: { type: string }
+        continue_after_emergency: { type: boolean }
+        notify_pharmacies: { type: boolean }
+    Diagnosis:
+      type: object
+      properties:
+        disease: { type: string }
+        probability: { type: number }
+        description: { type: string }
+        severity: { type: integer }
+        requires_doctor: { type: boolean }
+        home_care_advice: { type: string }
+      required: [disease, probability, description, severity, requires_doctor, home_care_advice]
+    EmergencyStatus:
+      type: object
+      properties:
+        triggered: { type: boolean }
+        symptoms:
+          type: array
+          items: { type: string }
+        number: { type: string }
+      required: [triggered, symptoms, number]
+    RecommendedMedicine:
+      type: object
+      properties:
+        name: { type: string }
+        form: { type: string }
+        dosage: { type: string }
+        usage: { type: string }
+        precautions: { type: string }
+        side_effects:
+          type: array
+          items: { type: string }
+        evidence_level: { type: string }
+      required: [name, form, dosage, usage, precautions, side_effects, evidence_level]
+    Interaction:
+      type: object
+      properties:
+        a: { type: string }
+        b: { type: string }
+        severity: { type: string, enum: [minor, moderate, major] }
+        description: { type: string }
+        management: { type: string }
+      required: [a, b, severity, description, management]
+    NearbyPharmacy:
+      type: object
+      properties:
+        name: { type: string }
+        area: { type: string }
+        phone: { type: string }
+      required: [name, area, phone]
+    DiagnoseResult:
+      type: object
+      properties:
+        id: { type: string }
+        symptoms:
+          type: array
+          items: { $ref: "#/components/schemas/Symptom" }
+        emergency: { $ref: "#/components/schemas/EmergencyStatus" }
+        diagnoses:
+          type: array
+          items: { $ref: "#/components/schemas/Diagnosis" }
+        low_confidence: { type: boolean }
+        medicines:
+          type: array
+          items: { $ref: "#/components/schemas/RecommendedMedicine" }
+        interactions:
+          type: array
+          items: { $ref: "#/components/schemas/Interaction" }
+        nearby_pharmacies:
+          type: array
+          items: { $ref: "#/components/schemas/NearbyPharmacy" }
+        explanation: { type: string }
+        llm_used: { type: boolean }
+        safety_notes:
+          type: array
+          items: { type: string }
+        advice: { type: string }
+        disclaimer: { type: string }
+        response_time_ms: { type: integer }
+      required: [id, symptoms, emergency, diagnoses, low_confidence, medicines, interactions, nearby_pharmacies, explanation, llm_used, safety_notes, advice, disclaimer, response_time_ms]
+    ConsultationSummary:
+      type: object
+      properties:
+        id: { type: string }
+        created_at: { type: string, format: date-time }
+        symptoms:
+          type: array
+          items: { type: string }
+        top_diagnosis: { type: ["string", "null"] }
+        confidence: { type: number }
+        emergency: { type: boolean }
+      required: [id, created_at, symptoms, confidence, emergency]
+    FeedbackInput:
+      type: object
+      properties:
+        value: { type: string, enum: [helpful, not_helpful, skip] }
+      required: [value]
+    FeedbackResult:
+      type: object
+      properties:
+        saved: { type: boolean }
+      required: [saved]
+    InteractionCheckInput:
+      type: object
+      properties:
+        medicine_ids:
+          type: array
+          items: { type: string }
+          minItems: 2
+          maxItems: 10
+      required: [medicine_ids]
+    PharmacyProfile:
+      type: object
+      properties:
+        id: { type: string }
+        user_id: { type: string }
+        pharmacy_name: { type: string }
+        license_number: { type: string }
+        area: { type: string }
+        address: { type: string }
+        phone: { type: string }
+        status: { type: string, enum: [pending, approved, rejected] }
+      required: [id, user_id, pharmacy_name, license_number, area, address, phone, status]
+    PharmacyProfileInput:
+      type: object
+      properties:
+        pharmacy_name: { type: string }
+        license_number: { type: string }
+        area: { type: string }
+        address: { type: string }
+        phone: { type: string }
+      required: [pharmacy_name, license_number, area, address, phone]
+    PharmacyMedicineView:
+      type: object
+      properties:
+        id: { type: string }
+        code: { type: string }
+        generic_name: { type: string }
+        brand_names:
+          type: array
+          items: { type: string }
+        medicine_type: { type: string }
+        form: { type: string }
+      required: [id, code, generic_name, brand_names, medicine_type, form]
+    InventoryItem:
+      type: object
+      properties:
+        id: { type: string }
+        medicine_id: { type: string }
+        medicine_name: { type: string }
+        form: { type: string }
+        quantity: { type: integer }
+        low_stock_threshold: { type: integer }
+        unit_price: { type: ["number", "null"] }
+        low_stock: { type: boolean }
+        updated_at: { type: string, format: date-time }
+      required: [id, medicine_id, medicine_name, form, quantity, low_stock_threshold, low_stock, updated_at]
+    InventoryInput:
+      type: object
+      properties:
+        medicine_id: { type: string }
+        quantity: { type: integer, minimum: 0 }
+        low_stock_threshold: { type: integer, minimum: 0 }
+        unit_price: { type: number, minimum: 0 }
+      required: [medicine_id, quantity]
+    StockMovementInput:
+      type: object
+      properties:
+        change: { type: integer, not: { const: 0 } }
+        reason: { type: string, enum: [sale, restock, adjustment] }
+      required: [change, reason]
+    StockMovement:
+      type: object
+      properties:
+        id: { type: string }
+        change: { type: integer }
+        reason: { type: string }
+        created_at: { type: string, format: date-time }
+      required: [id, change, reason, created_at]
+    PrescriptionInput:
+      type: object
+      properties:
+        prescription_code: { type: string }
+        prescriber_name: { type: string }
+        patient_name: { type: string }
+        medicines:
+          type: array
+          items: { type: string }
+        notes: { type: string }
+      required: [prescription_code, prescriber_name, patient_name, medicines]
+    PrescriptionCheck:
+      type: object
+      properties:
+        id: { type: string }
+        prescription_code: { type: string }
+        status: { type: string, enum: [verified, rejected, needs_review] }
+        notes: { type: string }
+        findings:
+          type: array
+          items: { type: string }
+        checked_at: { type: string, format: date-time }
+      required: [id, prescription_code, status, notes, findings, checked_at]
+    EmergencyAlert:
+      type: object
+      properties:
+        id: { type: string }
+        area: { type: string }
+        symptoms_summary: { type: string }
+        severity: { type: integer }
+        status: { type: string, enum: [open, acknowledged, closed] }
+        created_at: { type: string, format: date-time }
+      required: [id, area, symptoms_summary, severity, status, created_at]
+    AdminMedicineInput:
+      type: object
+      properties:
+        code: { type: string, minLength: 2, maxLength: 30 }
+        generic_name: { type: string, minLength: 2, maxLength: 140 }
+        brand_names:
+          type: array
+          maxItems: 20
+          items: { type: string }
+        medicine_type:
+          type: string
+          enum: [OTC, PRESCRIPTION_ONLY, HOME_REMEDY]
+          default: OTC
+        form: { type: string, minLength: 2, maxLength: 40, default: other }
+      required: [code, generic_name]
+    KnowledgeInput:
+      type: object
+      properties:
+        disease_name: { type: string }
+        symptoms: { type: string }
+        recommended_medicine: { type: string }
+      required: [disease_name, symptoms, recommended_medicine]
+    KnowledgeRecord:
+      type: object
+      properties:
+        id: { type: string }
+        disease: { type: string }
+        symptoms:
+          type: array
+          items: { type: string }
+        medicine: { type: string }
+        severity: { type: integer }
+        requires_doctor: { type: boolean }
+      required: [id, disease, symptoms, medicine, severity, requires_doctor]
+    Analytics:
+      type: object
+      properties:
+        total_consultations: { type: integer }
+        emergency_count: { type: integer }
+        low_confidence_rate: { type: number }
+        helpful_rate: { type: number }
+        average_response_time_ms: { type: number }
+        top_diseases:
+          type: array
+          items: { type: string }
+      required: [total_consultations, emergency_count, low_confidence_rate, helpful_rate, average_response_time_ms, top_diseases]
+    ModelMetrics:
+      type: object
+      properties:
+        version: { type: string }
+        model_type: { type: string }
+        accuracy: { type: number }
+        precision: { type: number }
+        recall: { type: number }
+        f1: { type: number }
+        top3_accuracy: { type: number }
+        trained_at: { type: string, format: date-time }
+        is_limited_mode: { type: boolean }
+      required: [version, model_type, accuracy, precision, recall, f1, top3_accuracy, trained_at, is_limited_mode]
+    AdminSymptomCreate:
+      type: object
+      properties:
+        name: { type: string, minLength: 2, maxLength: 100 }
+        category: { type: string, minLength: 2, maxLength: 50, default: general }
+        synonyms:
+          type: array
+          maxItems: 50
+          items: { type: string }
+        emergency_level: { type: integer, minimum: 0, maximum: 5, default: 0 }
+      required: [name]
+
+    AdminSymptomUpdate:
+      type: object
+      properties:
+        name: { type: string, minLength: 2, maxLength: 100 }
+        category: { type: string, minLength: 2, maxLength: 50 }
+        synonyms:
+          type: array
+          maxItems: 50
+          items: { type: string }
+        emergency_level: { type: integer, minimum: 0, maximum: 5 }
+
+    AdminSymptomView:
+      type: object
+      properties:
+        id: { type: string }
+        code: { type: string }
+        name: { type: string }
+        category: { type: string }
+        synonyms:
+          type: array
+          items: { type: string }
+        emergency_level: { type: integer }
+        is_active: { type: boolean }
+      required: [id, code, name, category, synonyms, emergency_level, is_active]
+
+    AdminDiseaseCreate:
+      type: object
+      properties:
+        name: { type: string, minLength: 2, maxLength: 120 }
+        category: { type: string, minLength: 2, maxLength: 80, default: general }
+        severity_level: { type: integer, minimum: 1, maximum: 5, default: 2 }
+        requires_doctor: { type: boolean, default: false }
+        typical_duration: { type: string, maxLength: 100, default: "" }
+        description: { type: string, maxLength: 5000, default: "" }
+        home_care_advice: { type: string, maxLength: 5000, default: "" }
+        when_to_see_doctor: { type: string, maxLength: 5000, default: "" }
+      required: [name]
+
+    AdminDiseaseUpdate:
+      type: object
+      properties:
+        name: { type: string, minLength: 2, maxLength: 120 }
+        category: { type: string, minLength: 2, maxLength: 80 }
+        severity_level: { type: integer, minimum: 1, maximum: 5 }
+        requires_doctor: { type: boolean }
+        typical_duration: { type: string, maxLength: 100 }
+        description: { type: string, maxLength: 5000 }
+        home_care_advice: { type: string, maxLength: 5000 }
+        when_to_see_doctor: { type: string, maxLength: 5000 }
+
+    AdminDiseaseView:
+      type: object
+      properties:
+        id: { type: string }
+        code: { type: string }
+        name: { type: string }
+        category: { type: string }
+        severity_level: { type: integer }
+        requires_doctor: { type: boolean }
+        typical_duration: { type: string }
+        description: { type: string }
+        home_care_advice: { type: string }
+        when_to_see_doctor: { type: string }
+        is_active: { type: boolean }
+      required: [id, code, name, category, severity_level, requires_doctor, typical_duration, description, home_care_advice, when_to_see_doctor, is_active]
+
+    AdminDiseaseSymptomInput:
+      type: object
+      properties:
+        symptom_id: { type: string }
+        weight: { type: number, minimum: 0, maximum: 1, default: 0.7 }
+        is_typical: { type: boolean, default: true }
+      required: [symptom_id]
+
+    AdminDiseaseSymptomView:
+      type: object
+      properties:
+        id: { type: string }
+        disease_id: { type: string }
+        symptom_id: { type: string }
+        symptom_name: { type: string }
+        weight: { type: number }
+        is_typical: { type: boolean }
+      required: [id, disease_id, symptom_id, symptom_name, weight, is_typical]
+
+    AdminUserUpdate:
+      type: object
+      properties:
+        full_name: { type: ["string", "null"], maxLength: 120 }
+        area: { type: ["string", "null"], maxLength: 120 }
+        role: { type: ["string", "null"], enum: [patient, pharmacist, admin] }
+        is_active: { type: ["boolean", "null"] }
+
+    AdminUserView:
+      type: object
+      properties:
+        id: { type: string }
+        username: { type: string }
+        full_name: { type: ["string", "null"] }
+        role: { type: string, enum: [patient, pharmacist, admin] }
+        area: { type: ["string", "null"] }
+        is_active: { type: boolean }
+        status: { type: string, enum: [active, pending, rejected] }
+        created_at: { type: string, format: date-time }
+      required: [id, username, role, is_active, status, created_at]
